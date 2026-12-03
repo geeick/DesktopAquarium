@@ -11,6 +11,13 @@ final class AquariumManager: ObservableObject {
     @Published var followCursor = true
     @Published var desktopClicks = false
     @Published var nightSleep = true
+    static let speedOptions: [Double] = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4]
+    @Published var swimSpeed: Double = {
+        let saved = UserDefaults.standard.object(forKey: "swimSpeed") as? Double ?? 2
+        return speedOptions.contains(saved) ? saved : 2
+    }() {
+        didSet { UserDefaults.standard.set(swimSpeed, forKey: "swimSpeed") }
+    }
     @Published var dockGathering = true
     @Published var adaptWallpaper = true
     private var fish: [PixelFish] = []
@@ -157,8 +164,13 @@ final class AquariumManager: ObservableObject {
             let p = fish[i].position
             if !panic && !sleeping {
                 let personality = fish[i].personality
-                fish[i].velocity.x += CGFloat.random(in: -3...3)
-                fish[i].velocity.y += CGFloat.random(in: -2...2)
+                // Smooth, individual heading changes instead of frame-by-frame jitter.
+                let heading = atan2(fish[i].velocity.y, fish[i].velocity.x)
+                let turn = CGFloat(sin(time * 0.83 + fish[i].phase) * 0.75 +
+                    sin(time * 0.31 + fish[i].phase * 2) * 0.45) * CGFloat(dt)
+                let length = max(1, hypot(fish[i].velocity.x, fish[i].velocity.y))
+                fish[i].velocity = CGPoint(x: cos(heading + turn) * length,
+                                           y: sin(heading + turn) * length)
                 if let meal = food {
                     steer(i, toward: meal.position, strength: 4)
                     if distance(p, meal.position) < 28 && meal.servings > 0 {
@@ -191,18 +203,41 @@ final class AquariumManager: ObservableObject {
                     eggs.append((p, fish[i].species))
                 }
             }
-            let cap: CGFloat = panic ? 145 : sleeping ? 6 : fish[i].personality == .explorer ? 85 : fish[i].personality == .sleepy ? 30 : 55
+            // Velocity is stored at 1x; scale travel only, leaving timers unchanged.
+            let cruise: CGFloat = fish[i].personality == .explorer ? 85 :
+                fish[i].personality == .sleepy ? 35 : 55
+            let target: CGFloat = panic ? 145 : sleeping ? 6 :
+                cruise * (0.9 + 0.1 * CGFloat(sin(time * 0.9 + fish[i].phase)))
             let v = fish[i].velocity
-            let speed = max(1, hypot(v.x, v.y))
-            let factor = min(1, cap / speed)
-            fish[i].velocity = CGPoint(x: v.x * factor, y: v.y * factor)
-            let step = CGFloat(dt)
+            let speed = hypot(v.x, v.y)
+            let heading = speed > 0.01 ? atan2(v.y, v.x) : CGFloat(fish[i].phase)
+            let blend = 1 - CGFloat(exp(-3 * dt))
+            let eased = speed + (target - speed) * blend
+            let minimum: CGFloat = panic ? 100 : sleeping ? 3 : cruise * 0.65
+            let cap: CGFloat = panic ? 145 : sleeping ? 6 : cruise * 1.15
+            let length = max(minimum, min(cap, eased))
+            fish[i].velocity = CGPoint(x: cos(heading) * length, y: sin(heading) * length)
+            let step = CGFloat(dt * swimSpeed)
             let next = CGPoint(x: p.x + fish[i].velocity.x * step, y: p.y + fish[i].velocity.y * step)
             if contains(next) {
                 fish[i].position = next
             } else {
-                fish[i].velocity.x *= -1
-                fish[i].velocity.y *= -1
+                // Reflect only blocked axes, allowing travel through shared display edges.
+                let horizontal = CGPoint(x: next.x, y: p.y)
+                let vertical = CGPoint(x: p.x, y: next.y)
+                let canX = contains(horizontal)
+                let canY = contains(vertical)
+                if !canX { fish[i].velocity.x *= -1 }
+                if !canY { fish[i].velocity.y *= -1 }
+                if canX && canY {
+                    // Diagonal step into a gap between screens.
+                    fish[i].velocity.x *= -1
+                    fish[i].velocity.y *= -1
+                } else if canX {
+                    fish[i].position = horizontal
+                } else if canY {
+                    fish[i].position = vertical
+                }
             }
             if abs(fish[i].velocity.x) > 2 { fish[i].facingRight = fish[i].velocity.x > 0 }
             if !sleeping && fish[i].size < 4.8 { fish[i].size = min(4.8, fish[i].size + CGFloat(dt) * 0.006) }

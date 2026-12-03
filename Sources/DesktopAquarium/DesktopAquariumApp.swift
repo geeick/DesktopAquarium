@@ -14,6 +14,19 @@ struct DesktopAquariumApp: App {
             Button("Feed") { aquarium.feedAtCursor() }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
             Button("Scatter") { aquarium.scatterAtCursor() }
+            Menu("Swimming Speed (\(aquarium.swimSpeed.formatted())×)") {
+                ForEach(AquariumManager.speedOptions, id: \.self) { speed in
+                    Button {
+                        aquarium.swimSpeed = speed
+                    } label: {
+                        if aquarium.swimSpeed == speed {
+                            Label("\(speed.formatted())×", systemImage: "checkmark")
+                        } else {
+                            Text("\(speed.formatted())×")
+                        }
+                    }
+                }
+            }
             Toggle("Follow Cursor", isOn: $aquarium.followCursor)
             Toggle("Global Clicks Feed / Scatter", isOn: Binding(get: { aquarium.desktopClicks }, set: { aquarium.setDesktopClicks($0) }))
             Toggle("Sleep at Night", isOn: $aquarium.nightSleep)

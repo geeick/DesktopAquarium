@@ -14,6 +14,10 @@ open dist/DesktopAquarium.app
 
 Copy the app from dist to Applications if desired. Quit Xcode and the old aquarium first. The app is locally ad-hoc signed, not notarized. No Xcode or Terminal is required after building. Alternatively use swift run.
 
+## Swimming speed
+
+Choose **Swimming Speed** in the fish menu to select 0.5×–4× in 0.5 increments. The default is 2× and your choice persists. Awake creatures maintain a minimum cruising speed and turn smoothly; night rest remains intentionally slower (disable Sleep at Night for normal swimming after 11 PM). The multiplier changes travel speed, not egg, rare-creature or feeding timers.
+
 ## Ecosystem
 
 - Five common species and two rare species; rare visitors arrive after 90 seconds of unpaused simulation, then every 2–5 minutes.
