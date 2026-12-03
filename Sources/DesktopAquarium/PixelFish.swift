@@ -20,7 +20,7 @@ struct PixelFish {
         ]
         let pattern = patterns[frame % patterns.count]
         let width = pattern.map { $0.count }.max()!
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: pattern.count, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, colorSpaceName: .deviceRGB, bytesPerRow: width * 4, bitsPerPixel: 32)!
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: pattern.count, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: width * 4, bitsPerPixel: 32)!
         for (y, row) in pattern.enumerated() {
             let chars = Array(row)
             for x in 0..<width {
@@ -37,7 +37,7 @@ struct PixelFish {
             }
         }
         let texture = SKTexture(cgImage: bitmap.cgImage!)
-        texture.filteringMode = .nearest
+        texture.filteringMode = SKTextureFilteringMode.nearest
         return texture
     }
 }
