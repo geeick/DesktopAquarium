@@ -1,42 +1,66 @@
 import AppKit
-import SpriteKit
 
-final class AquariumScene: SKScene {
-    private var nodes: [UUID: SKSpriteNode] = [:]
-    private var textures: [UUID: [SKTexture]] = [:]
-    let screenFrame: CGRect
+// Each creature owns a tiny transparent window. No full-screen render targets.
+final class FishView: NSView {
+    private var species: Species = .goldfish
+    private var right = true
+    private var frameIndex = 0
+    private var pixel: CGFloat = 4
+    private var asleep = false
+    private var egg = false
+    private var lightBackground = false
 
-    init(screenFrame: CGRect) {
-        self.screenFrame = screenFrame
-        super.init(size: screenFrame.size)
-        backgroundColor = .clear
-        scaleMode = .resizeFill
-        anchorPoint = .zero
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    func configure(_ fish: PixelFish, time: Double, asleep: Bool, light: Bool) {
+        let frame = asleep ? 0 : Int(time * 4 + fish.phase) % 2
+        let size = fish.size.rounded(.down)
+        if species != fish.species || right != fish.facingRight || frameIndex != frame ||
+            pixel != size || self.asleep != asleep || egg != (fish.eggUntil != nil) || lightBackground != light {
+            species = fish.species
+            right = fish.facingRight
+            frameIndex = frame
+            pixel = size
+            self.asleep = asleep
+            egg = fish.eggUntil != nil
+            lightBackground = light
+            needsDisplay = true
+        }
     }
 
-    required init?(coder: NSCoder) { fatalError("Use init(screenFrame:)") }
-
-    func render(fish: [PixelFish], time: TimeInterval) {
-        let ids = Set(fish.map(\.id))
-        for id in Array(nodes.keys) where !ids.contains(id) {
-            nodes.removeValue(forKey: id)?.removeFromParent()
-            textures.removeValue(forKey: id)
-        }
-        for animal in fish {
-            if nodes[animal.id] == nil {
-                let frames = [animal.makeTexture(frame: 0), animal.makeTexture(frame: 1)]
-                textures[animal.id] = frames
-                let sprite = SKSpriteNode(texture: frames[0])
-                sprite.size = CGSize(width: 17 * animal.size, height: 9 * animal.size)
-                addChild(sprite)
-                nodes[animal.id] = sprite
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clear(bounds)
+        ctx.setShouldAntialias(false)
+        let rows = egg ? ["..OO..",".OWWO.","OWWWWO","OWWHWO",".OWWO.","..OO.."] : species.art
+        let width = rows.map { $0.count }.max() ?? 17
+        let originX = ((bounds.width - CGFloat(width) * pixel) / 2).rounded()
+        let originY = ((bounds.height - CGFloat(rows.count) * pixel) / 2).rounded()
+        let base = species.color
+        let outline: NSColor = lightBackground ? NSColor(calibratedWhite: 0.13, alpha: 1) : NSColor(calibratedWhite: 0.31, alpha: 1)
+        for (y, row) in rows.enumerated() {
+            for (x, ch) in row.enumerated() where ch != "." {
+                var c: NSColor
+                switch ch {
+                case "O": c = outline
+                case "W": c = .white
+                case "K": c = asleep ? outline : .black
+                case "H": c = base.blended(withFraction: 0.45, of: .white) ?? base
+                case "S": c = species == .tetra ? .systemRed : (base.blended(withFraction: 0.35, of: .black) ?? base)
+                case "T": c = base.blended(withFraction: 0.3, of: .white) ?? base
+                default: c = base
+                }
+                var yy = y
+                if !egg && frameIndex == 1 {
+                    if species == .jellyfish && y > 5 { yy += x % 2 }
+                    else if x < 3 { yy += y < 4 ? 1 : -1 }
+                }
+                let xx = right ? x : width - 1 - x
+                c.setFill()
+                NSBezierPath(rect: CGRect(x: originX + CGFloat(xx) * pixel, y: originY + CGFloat(yy) * pixel, width: pixel, height: pixel)).fill()
             }
-            guard let sprite = nodes[animal.id], let frames = textures[animal.id] else { continue }
-            sprite.position = CGPoint(x: animal.position.x - screenFrame.minX, y: animal.position.y - screenFrame.minY)
-            let right = cos(animal.direction) >= 0
-            sprite.xScale = right ? 1 : -1
-            sprite.zRotation = sin(animal.direction) * 0.25 * (right ? 1 : -1)
-            sprite.texture = frames[Int(time * 5 + Double(animal.phase)) % frames.count]
         }
     }
 }

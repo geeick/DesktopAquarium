@@ -1,17 +1,29 @@
 # DesktopAquarium
 
-A native macOS desktop aquarium with animated pixel fish, shared multi-monitor coordinates, and click-through transparent windows.
+A tiny living pixel-art ecosystem for macOS 13+. AppKit-only rendering with small transparent click-through windows, 24 Hz movement, and a maximum of 16 creatures. No SpriteKit or third-party dependencies.
 
-## Run
+## Build a standalone app
 
-Requires macOS 13+ and Xcode 15+ (no third-party dependencies).
+With Xcode or its command-line tools installed:
 
 ```sh
-git clone https://github.com/geeick/DesktopAquarium.git
-cd DesktopAquarium
-open Package.swift
+git pull origin main
+bash scripts/build-app.sh
+open dist/DesktopAquarium.app
 ```
 
-Select the DesktopAquarium scheme and My Mac, then press Command-R. Alternatively run `swift run` from Terminal. Use the fish menu bar icon to add, remove, pause or reset fish, or quit.
+Copy the app from dist to Applications if desired. Quit Xcode and the old aquarium first. The app is locally ad-hoc signed, not notarized. No Xcode or Terminal is required after building. Alternatively use swift run.
 
-Use extended displays (not mirroring) in System Settings > Displays. Fish cross shared display edges; disconnected displays are handled automatically. Desktop layering can vary with macOS versions and Spaces. This is an untested starter, not a signed distributable app.
+## Ecosystem
+
+- Five common species and two rare species; rare visitors arrive after 90 seconds of unpaused simulation, then every 2–5 minutes.
+- Personalities influence cursor attraction, shyness, and swim speed. Social creatures form friendships and tend to follow each other.
+- Enable Global Clicks in the menu to feed on a single click and scatter nearby creatures on a double-click. This observes mouse clicks anywhere, including other apps; it is off by default and does not intercept clicks. The first click of a double-click can also feed. macOS permissions may affect monitoring. Menu actions are also available.
+- Food gives growth; three meals and a friend allow an egg, subject to cooldown and population cap. Eggs hatch after 45 seconds of unpaused simulation. Young fish gradually grow.
+- Night rest from 11 PM to 7 AM, optional Dock-area gathering, and optional wallpaper contrast adaptation. Wallpaper average brightness is sampled on image URL changes, at most once per minute; dynamic wallpapers may not expose usable images. Gathering targets the bottom of the main visible display, not an exact side-Dock location.
+- Species collection persists in UserDefaults. Individual creatures, friendships, and eggs reset when the app quits.
+- Display changes are detected. Fish cross adjacent screen edges in the global coordinate system. macOS may clip a small window at a display seam or hide desktop-level windows in some Spaces.
+
+## Testing
+
+This version has not yet been compiled or profiled on macOS. Build locally, check Activity Monitor for DesktopAquarium and WindowServer, and verify display transitions and mouse click behavior. No measured memory or CPU claim is made.

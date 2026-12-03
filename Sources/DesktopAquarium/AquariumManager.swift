@@ -1,117 +1,290 @@
 import AppKit
-import SpriteKit
 import CoreGraphics
+import CoreImage
 import Combine
 
 @MainActor
 final class AquariumManager: ObservableObject {
     @Published private(set) var isPaused = false
-    private var windows: [NSWindow] = []
-    private var scenes: [AquariumScene] = []
+    @Published private(set) var discovered: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "species") ?? [])
+    @Published private(set) var population = 0
+    @Published var followCursor = true
+    @Published var desktopClicks = false
+    @Published var nightSleep = true
+    @Published var dockGathering = true
+    @Published var adaptWallpaper = true
     private var fish: [PixelFish] = []
-    private var screenFrames: [CGRect] = []
+    private var windows: [UUID: NSWindow] = [:]
+    private var frames: [CGRect] = []
+    private var lightScreens: [Bool] = []
+    private var wallpaperPaths: [String] = []
+    private var lastWallpaperCheck = -100.0
     private var timer: Timer?
-    private var simulationTime: TimeInterval = 0
-    private var lastUpdate = ProcessInfo.processInfo.systemUptime
+    private var monitor: Any?
+    private var time = 0.0
+    private var last = ProcessInfo.processInfo.systemUptime
+    private var nextRare = 90.0
+    private var food: (position: CGPoint, expires: Double, servings: Int)?
+    private var foodWindow: NSWindow?
+    private let limit = 16
+    private let ciContext = CIContext(options: [.useSoftwareRenderer: true])
 
     init() {
         NSApplication.shared.setActivationPolicy(.accessory)
-        rebuildScreens()
+        refreshScreens()
         reset()
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged(_:)), name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        let tick = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        let tick = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.update() }
         }
+        tick.tolerance = 0.005
         RunLoop.main.add(tick, forMode: .common)
         timer = tick
     }
 
-    @objc private func screensChanged(_ notification: Notification) { rebuildScreens() }
+    @objc private func screensChanged(_ note: Notification) { refreshScreens() }
 
-    private func rebuildScreens() {
-        windows.forEach { $0.orderOut(nil) }
-        windows.removeAll()
-        scenes.removeAll()
-        let screens = NSScreen.screens
-        screenFrames = screens.map(\.frame)
-        for screen in screens {
-            let window = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.setFrame(screen.frame, display: true)
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.hasShadow = false
-            window.ignoresMouseEvents = true
-            window.hidesOnDeactivate = false
-            window.isReleasedWhenClosed = false
-            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
-            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-            let view = SKView(frame: CGRect(origin: .zero, size: screen.frame.size))
-            view.allowsTransparency = true
-            view.wantsLayer = true
-            view.layer?.backgroundColor = NSColor.clear.cgColor
-            view.preferredFramesPerSecond = 30
-            let scene = AquariumScene(screenFrame: screen.frame)
-            view.presentScene(scene)
-            window.contentView = view
-            window.orderFrontRegardless()
-            windows.append(window)
-            scenes.append(scene)
+    private func refreshScreens() {
+        frames = NSScreen.screens.map(\.frame)
+        for i in fish.indices where !contains(fish[i].position) {
+            if let f = frames.first { fish[i].position = CGPoint(x: f.midX, y: f.midY) }
         }
-        for i in fish.indices {
-            if !contains(fish[i].position), let frame = screenFrames.first {
-                fish[i].position = CGPoint(x: frame.midX, y: frame.midY)
-            }
-        }
+        wallpaperPaths = []
+        refreshWallpaper()
         render()
     }
 
-    private func contains(_ point: CGPoint) -> Bool {
-        screenFrames.contains { $0.contains(point) }
+    private func contains(_ point: CGPoint) -> Bool { frames.contains { $0.contains(point) } }
+
+    private func refreshWallpaper() {
+        let screens = NSScreen.screens
+        let urls = screens.map { NSWorkspace.shared.desktopImageURL(for: $0) }
+        let paths = urls.map { $0?.absoluteString ?? "" }
+        guard paths != wallpaperPaths || lightScreens.count != screens.count else { return }
+        wallpaperPaths = paths
+        lightScreens = urls.map { url in
+            guard let url = url, let image = CIImage(contentsOf: url), !image.extent.isEmpty,
+                  let filter = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: image, kCIInputExtentKey: CIVector(cgRect: image.extent)]),
+                  let result = filter.outputImage else { return true }
+            var rgba = [UInt8](repeating: 0, count: 4)
+            rgba.withUnsafeMutableBytes { ptr in
+                if let base = ptr.baseAddress {
+                    ciContext.render(result, toBitmap: base, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                }
+            }
+            return 0.2126 * Double(rgba[0]) + 0.7152 * Double(rgba[1]) + 0.0722 * Double(rgba[2]) > 125
+        }
     }
 
+    func setDesktopClicks(_ enabled: Bool) {
+        desktopClicks = enabled
+        if let monitor = monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+        guard enabled else { return }
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            let count = event.clickCount
+            let point = NSEvent.mouseLocation
+            Task { @MainActor in
+                if count >= 2 { self?.scatter(at: point) }
+                else if count == 1 { self?.feed(at: point) }
+            }
+        }
+    }
+
+    func feedAtCursor() { feed(at: NSEvent.mouseLocation) }
+    func scatterAtCursor() { scatter(at: NSEvent.mouseLocation) }
+    private func feed(at point: CGPoint) {
+        guard contains(point) else { return }
+        food = (point, time + 12, 8)
+        foodWindow?.orderOut(nil)
+        let w = makeWindow(size: 18)
+        let dot = NSView(frame: CGRect(x: 0, y: 0, width: 18, height: 18))
+        dot.wantsLayer = true
+        dot.layer?.backgroundColor = NSColor.systemOrange.cgColor
+        dot.layer?.cornerRadius = 9
+        w.contentView = dot
+        w.setFrameOrigin(CGPoint(x: point.x - 9, y: point.y - 9))
+        w.orderFrontRegardless()
+        foodWindow = w
+    }
+    private func scatter(at point: CGPoint) {
+        for i in fish.indices where distance(fish[i].position, point) < 500 {
+            let p = fish[i].position
+            let angle = atan2(p.y - point.y, p.x - point.x) + CGFloat.random(in: -0.4...0.4)
+            fish[i].velocity = CGPoint(x: cos(angle) * 145, y: sin(angle) * 145)
+            fish[i].panicUntil = time + 3
+        }
+    }
+    private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
+    private func asleep(_ f: PixelFish) -> Bool {
+        let hour = Calendar.current.component(.hour, from: Date())
+        return nightSleep && (hour >= 23 || hour < 7) && f.panicUntil <= time
+    }
+    private func steer(_ i: Int, toward target: CGPoint, strength: CGFloat) {
+        let p = fish[i].position
+        let d = max(1, distance(p, target))
+        fish[i].velocity.x += (target.x - p.x) / d * strength
+        fish[i].velocity.y += (target.y - p.y) / d * strength
+    }
     private func update() {
         let now = ProcessInfo.processInfo.systemUptime
-        let dt = min(now - lastUpdate, 0.1)
-        lastUpdate = now
+        let dt = min(now - last, 0.1)
+        last = now
         guard !isPaused else { return }
-        simulationTime += dt
+        time += dt
+        if time - lastWallpaperCheck > 60 {
+            lastWallpaperCheck = time
+            if adaptWallpaper { refreshWallpaper() }
+        }
+        if time >= nextRare {
+            nextRare = time + Double.random(in: 120...300)
+            spawn(species: .random(rare: true))
+        }
+        let mouse = NSEvent.mouseLocation
+        let dockFrame = NSScreen.main?.visibleFrame
+        let gather = dockGathering && Int(time / 35) % 4 == 3
+        var eggs: [(CGPoint, Species)] = []
         for i in fish.indices {
-            fish[i].turnRate = max(-0.45, min(0.45, fish[i].turnRate + CGFloat.random(in: -0.8...0.8) * CGFloat(dt)))
-            fish[i].direction += fish[i].turnRate * CGFloat(dt)
-            let angle = fish[i].direction
-            let distance = fish[i].speed * CGFloat(dt)
-            let next = CGPoint(x: fish[i].position.x + cos(angle) * distance, y: fish[i].position.y + sin(angle) * distance)
+            if let hatch = fish[i].eggUntil {
+                if time >= hatch {
+                    fish[i].eggUntil = nil
+                    fish[i].bornAt = time
+                    discover(fish[i].species)
+                }
+                continue
+            }
+            let sleeping = asleep(fish[i])
+            let panic = fish[i].panicUntil > time
+            let p = fish[i].position
+            if !panic && !sleeping {
+                let personality = fish[i].personality
+                fish[i].velocity.x += CGFloat.random(in: -3...3)
+                fish[i].velocity.y += CGFloat.random(in: -2...2)
+                if let meal = food {
+                    steer(i, toward: meal.position, strength: 4)
+                    if distance(p, meal.position) < 28 && meal.servings > 0 {
+                        fish[i].meals += 1
+                        fish[i].size = min(7, fish[i].size + 0.35)
+                        food?.servings -= 1
+                        // One serving per visit: move the remaining food slightly.
+                        food?.position.x += 45
+                    }
+                } else if followCursor && personality != .shy && distance(p, mouse) < 420 && distance(p, mouse) > 75 {
+                    steer(i, toward: mouse, strength: personality == .curious ? 2.2 : 0.7)
+                } else if followCursor && personality == .shy && distance(p, mouse) < 130 {
+                    steer(i, toward: mouse, strength: -2)
+                } else if gather, let d = dockFrame {
+                    steer(i, toward: CGPoint(x: d.midX, y: d.minY + 65), strength: 1.3)
+                } else if let friend = fish[i].friend, let other = fish.first(where: { $0.id == friend }), distance(p, other.position) > 95 {
+                    steer(i, toward: other.position, strength: 1.0)
+                }
+                if fish[i].friend == nil && personality == .social {
+                    if let other = fish.first(where: { $0.id != fish[i].id && $0.eggUntil == nil && $0.friend == nil && distance($0.position, p) < 180 }),
+                       let j = fish.firstIndex(where: { $0.id == other.id }) {
+                        let ownID = fish[i].id
+                        fish[i].friend = other.id
+                        fish[j].friend = ownID
+                    }
+                }
+                if fish[i].meals >= 3 && time - fish[i].lastEgg > 90 && fish[i].friend != nil && fish.count + eggs.count < limit {
+                    fish[i].lastEgg = time
+                    fish[i].meals -= 3
+                    eggs.append((p, fish[i].species))
+                }
+            }
+            let cap: CGFloat = panic ? 145 : sleeping ? 6 : fish[i].personality == .explorer ? 85 : fish[i].personality == .sleepy ? 30 : 55
+            let v = fish[i].velocity
+            let speed = max(1, hypot(v.x, v.y))
+            let factor = min(1, cap / speed)
+            fish[i].velocity = CGPoint(x: v.x * factor, y: v.y * factor)
+            let step = CGFloat(dt)
+            let next = CGPoint(x: p.x + fish[i].velocity.x * step, y: p.y + fish[i].velocity.y * step)
             if contains(next) {
                 fish[i].position = next
             } else {
-                fish[i].direction += .pi + CGFloat.random(in: -0.3...0.3)
+                fish[i].velocity.x *= -1
+                fish[i].velocity.y *= -1
+            }
+            if abs(fish[i].velocity.x) > 2 { fish[i].facingRight = fish[i].velocity.x > 0 }
+            if !sleeping && fish[i].size < 4.8 { fish[i].size = min(4.8, fish[i].size + CGFloat(dt) * 0.006) }
+        }
+        for (p,s) in eggs {
+            fish.append(PixelFish(position: p, species: s, now: time, baby: true, eggUntil: time + 45))
+        }
+        if !eggs.isEmpty { population = fish.count }
+        if let meal = food {
+            if meal.expires < time || meal.servings <= 0 {
+                food = nil
+                foodWindow?.orderOut(nil)
+                foodWindow = nil
+            } else {
+                foodWindow?.setFrameOrigin(CGPoint(x: meal.position.x - 9, y: meal.position.y - 9))
             }
         }
         render()
     }
 
+    private func discover(_ species: Species) {
+        if discovered.insert(species.rawValue).inserted {
+            UserDefaults.standard.set(Array(discovered).sorted(), forKey: "species")
+        }
+    }
+    private func makeWindow(size: CGFloat) -> NSWindow {
+        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: size, height: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.hasShadow = false
+        w.ignoresMouseEvents = true
+        w.hidesOnDeactivate = false
+        w.isReleasedWhenClosed = false
+        w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
+        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        return w
+    }
     private func render() {
-        for scene in scenes { scene.render(fish: fish, time: simulationTime) }
+        let ids = Set(fish.map(\.id))
+        for id in Array(windows.keys) where !ids.contains(id) {
+            windows.removeValue(forKey: id)?.orderOut(nil)
+        }
+        for f in fish {
+            let w: NSWindow
+            if let existing = windows[f.id] { w = existing }
+            else {
+                w = makeWindow(size: 140)
+                w.contentView = FishView(frame: CGRect(x: 0, y: 0, width: 140, height: 140))
+                windows[f.id] = w
+                w.setFrameOrigin(CGPoint(x: f.position.x - 70, y: f.position.y - 70))
+                w.orderFrontRegardless()
+            }
+            let index = frames.firstIndex(where: { $0.contains(f.position) }) ?? 0
+            let light = adaptWallpaper && index < lightScreens.count ? lightScreens[index] : true
+            (w.contentView as? FishView)?.configure(f, time: time, asleep: asleep(f), light: light)
+            w.setFrameOrigin(CGPoint(x: f.position.x - 70, y: f.position.y - 70))
+        }
     }
-
-    func addFish() {
-        guard let screen = screenFrames.randomElement() else { return }
-        let position = CGPoint(x: CGFloat.random(in: screen.minX..<screen.maxX), y: CGFloat.random(in: screen.minY..<screen.maxY))
-        fish.append(PixelFish(position: position))
+    private func spawn(species: Species) {
+        guard fish.count < limit, let frame = frames.randomElement() else { return }
+        let p = CGPoint(x: CGFloat.random(in: frame.minX..<frame.maxX), y: CGFloat.random(in: frame.minY..<frame.maxY))
+        fish.append(PixelFish(position: p, species: species, now: time))
+        discover(species)
+        population = fish.count
         render()
     }
-
+    func addFish() { spawn(species: .random()) }
     func removeFish() {
-        guard !fish.isEmpty else { return }
-        fish.removeLast()
+        guard let removed = fish.popLast() else { return }
+        for i in fish.indices where fish[i].friend == removed.id { fish[i].friend = nil }
+        population = fish.count
         render()
     }
-
     func togglePause() { isPaused.toggle() }
-
     func reset() {
         fish.removeAll()
-        for _ in 0..<6 { addFish() }
+        food = nil
+        foodWindow?.orderOut(nil)
+        foodWindow = nil
+        population = 0
+        for species in Species.allCases where !species.rare { spawn(species: species) }
+        addFish()
         render()
     }
 }
