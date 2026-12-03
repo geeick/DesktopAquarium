@@ -24,13 +24,21 @@ Press **Option+F** to enter or exit feeding mode (or use the fish menu). Click t
 
 ## Ecosystem
 
-- Five common species and two rare species; rare visitors arrive after 90 seconds of unpaused simulation, then every 2–5 minutes.
+- Ten species including crabs, snails and lanternfish. Random events start after 90 seconds, then every 5–15 minutes of unpaused simulation: rare visitors, color changes, mystery eggs or surprise food. Population capped at 16.
 - Personalities influence cursor attraction, shyness, and swim speed. Social creatures form friendships and tend to follow each other.
 - Feeding mode consumes clicks while active; ordinary mouse clicks work normally outside the mode. The first click of a double-click can also feed. Menu Feed and Scatter actions remain available.
 - Food gives growth; three meals and a friend allow an egg, subject to cooldown and population cap. Eggs hatch after 45 seconds of unpaused simulation. Young fish gradually grow.
 - Night rest from 11 PM to 7 AM, optional Dock-area gathering, and optional wallpaper contrast adaptation. Wallpaper average brightness is sampled on image URL changes, at most once per minute; dynamic wallpapers may not expose usable images. Gathering targets the bottom of the main visible display, not an exact side-Dock location.
-- Species collection persists in UserDefaults. Individual creatures, friendships, and eggs reset when the app quits.
+- Individuals, UUIDs, names, colors, parents, friendships, size, eggs, plants and recent events persist in a versioned Codable snapshot in UserDefaults, saved every 30 seconds of active simulation and on normal quit. Simulation timers pause while the app is closed; plant growth uses real time. Older versions only saved species discoveries, so existing live individuals from 2.2 cannot be recovered.
 - Display changes are detected. Fish cross adjacent screen edges in the global coordinate system. macOS may clip a small window at a display seam or hide desktop-level windows in some Spaces.
+
+## Habitat and encyclopedia
+
+Open the fish menu > Habitat to add crabs, snails or seaweed. Crabs and snails move along the display floor; plants grow one stage every six hours up to stage five, including while the app is closed. Plant count is capped at eight. Same-species schooling is optional. Jellyfish, moonfish and lanternfish are nocturnal and remain awake at night when Sleep at Night is enabled. Pufferfish inflate when startled; other species have individualized pixel animation rates. Eggs inherit a simplified color gene and personality, with a 5% mutation probability; same-species friends may contribute genes, otherwise the laying creature alone does. This is a game mechanic, not a biological model.
+
+Open Encyclopedia for a visual species grid, individual names, traits and recent events. The window shows a snapshot when opened. The menu collection remains live.
+
+For projector habitat, connect a projector as an extended macOS display (not mirrored), choose it by name under Habitat > Projector Display, then choose Send Fish to Projector to move swimming creatures there immediately. Explorer creatures also periodically steer toward the chosen display. The projector uses existing desktop-level windows and its own wallpaper; this is not projection mapping or geometric calibration. Display identity uses macOS display IDs and may need reselection after reconnecting hardware.
 
 ## Testing
 

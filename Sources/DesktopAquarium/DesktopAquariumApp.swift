@@ -10,6 +10,29 @@ struct DesktopAquariumApp: App {
             Text("\(aquarium.population) creatures")
             Button("Add Creature") { aquarium.addFish() }
             Button("Remove Creature") { aquarium.removeFish() }
+            Menu("Habitat") {
+                Button("Add Crab") { aquarium.addCrab() }
+                Button("Add Snail") { aquarium.addSnail() }
+                Button("Plant Seaweed (\(aquarium.plantCount)/8)") { aquarium.addPlant() }
+                Button("Remove Last Plant") { aquarium.removePlant() }
+                Toggle("Schooling", isOn: $aquarium.schooling)
+                Menu("Projector Display") {
+                    Button("None") { aquarium.projectorDisplay = "" }
+                    ForEach(aquarium.displayChoices, id: \.self) { id in
+                        Button {
+                            aquarium.projectorDisplay = id
+                        } label: {
+                            if aquarium.projectorDisplay == id {
+                                Label(aquarium.displayName(id), systemImage: "checkmark")
+                            } else {
+                                Text(aquarium.displayName(id))
+                            }
+                        }
+                    }
+                }
+                Button("Send Fish to Projector") { aquarium.sendToProjector() }
+                    .disabled(aquarium.projectorDisplay.isEmpty)
+            }
             Divider()
             Button("Feed") { aquarium.feedAtCursor() }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
@@ -41,6 +64,7 @@ struct DesktopAquariumApp: App {
             Toggle("Gather Near Dock", isOn: $aquarium.dockGathering)
             Toggle("Adapt to Wallpaper", isOn: $aquarium.adaptWallpaper)
             Divider()
+            Button("Open Encyclopedia") { aquarium.showEncyclopedia() }
             Menu("Species Collection (\(aquarium.discovered.count)/\(Species.allCases.count))") {
                 ForEach(Species.allCases, id: \.self) { species in
                     Text(aquarium.discovered.contains(species.rawValue) ? "✓ " + species.rawValue.capitalized : "???")
@@ -51,6 +75,7 @@ struct DesktopAquariumApp: App {
             Divider()
             Button("Quit") {
                 aquarium.stopFeedingMode()
+                aquarium.saveAquarium()
                 NSApplication.shared.terminate(nil)
             }
         }

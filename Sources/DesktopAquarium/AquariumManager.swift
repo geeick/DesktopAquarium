@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import CoreImage
 import Combine
+import SwiftUI
 
 @MainActor
 final class AquariumManager: ObservableObject {
@@ -26,6 +27,20 @@ final class AquariumManager: ObservableObject {
     @Published var dockGathering = true
     @Published var adaptWallpaper = true
     private var fish: [PixelFish] = []
+    private var plants: [AquaticPlant] = []
+    private var plantWindows: [UUID: NSWindow] = [:]
+    private var events: [String] = []
+    private var lastSave = 0.0
+    private var lastPlantRefresh = -60.0
+    private var encyclopediaWindow: NSWindow?
+    @Published var schooling = true
+    @Published var projectorDisplay: String = UserDefaults.standard.string(forKey: "projectorDisplay") ?? "" {
+        didSet { UserDefaults.standard.set(projectorDisplay, forKey: "projectorDisplay") }
+    }
+    @Published private(set) var displayChoices: [String] = []
+    @Published private(set) var plantCount = 0
+    private var displayIDs: [String] = []
+    private var displayNames: [String: String] = [:]
     private var windows: [UUID: NSWindow] = [:]
     private var frames: [CGRect] = []
     private var lightScreens: [Bool] = []
@@ -43,7 +58,9 @@ final class AquariumManager: ObservableObject {
     init() {
         NSApplication.shared.setActivationPolicy(.accessory)
         refreshScreens()
-        reset()
+        if !restoreAquarium() { reset() }
+        refreshPlants()
+        NotificationCenter.default.addObserver(self, selector: #selector(willQuit(_:)), name: NSApplication.willTerminateNotification, object: nil)
         let keys = FeedingHotKeys { [weak self] action in
             guard let self = self else { return }
             if action == 1 { self.toggleFeedingMode() }
@@ -67,13 +84,148 @@ final class AquariumManager: ObservableObject {
     }
 
     private func refreshScreens() {
-        frames = NSScreen.screens.map(\.frame)
+        let screens = NSScreen.screens
+        frames = screens.map(\.frame)
+        displayIDs = screens.map { String(($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0) }
+        displayNames = Dictionary(zip(displayIDs, screens.map(\.localizedName)), uniquingKeysWith: { first, _ in first })
+        displayChoices = displayIDs
         for i in fish.indices where !contains(fish[i].position) {
             if let f = frames.first { fish[i].position = CGPoint(x: f.midX, y: f.midY) }
         }
         wallpaperPaths = []
         refreshWallpaper()
+        refreshPlants()
         render()
+    }
+
+    func displayName(_ id: String) -> String { displayNames[id] ?? id }
+
+    @objc private func willQuit(_ note: Notification) { saveAquarium() }
+
+    func saveAquarium() {
+        let state = AquariumSave(fish: fish, plants: plants, clock: time, nextRare: nextRare, events: events)
+        if let data = try? JSONEncoder().encode(state) {
+            UserDefaults.standard.set(data, forKey: "aquariumStateV3")
+        }
+    }
+
+    private func restoreAquarium() -> Bool {
+        guard let data = UserDefaults.standard.data(forKey: "aquariumStateV3"),
+              let state = try? JSONDecoder().decode(AquariumSave.self, from: data) else { return false }
+        fish = Array(state.fish.prefix(limit))
+        plants = Array(state.plants.prefix(8))
+        time = max(0, state.clock)
+        nextRare = max(time + 5, state.nextRare)
+        events = Array(state.events.prefix(20))
+        for i in fish.indices {
+            fish[i].panicUntil = 0
+            if !contains(fish[i].position), let frame = frames.first {
+                fish[i].position = CGPoint(x: frame.midX, y: frame.midY)
+            }
+            if fish[i].eggUntil == nil { discover(fish[i].species) }
+        }
+        population = fish.count
+        plantCount = plants.count
+        render()
+        return true
+    }
+
+    func showEncyclopedia() {
+        stopFeedingMode()
+        let view = EncyclopediaView(discovered: discovered, creatures: fish, events: events)
+        let controller = NSHostingController(rootView: view)
+        if let w = encyclopediaWindow {
+            w.contentViewController = controller
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            let w = NSWindow(contentViewController: controller)
+            w.title = "Aquarium encyclopedia"
+            w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            w.isReleasedWhenClosed = false
+            w.setContentSize(CGSize(width: 620, height: 680))
+            w.center()
+            encyclopediaWindow = w
+            w.makeKeyAndOrderFront(nil)
+        }
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    private func record(_ message: String) {
+        events.insert(message, at: 0)
+        if events.count > 20 { events.removeLast() }
+    }
+
+    func addPlant() {
+        guard plants.count < 8, !frames.isEmpty else { return }
+        let point = NSEvent.mouseLocation
+        let i = frames.firstIndex(where: { $0.contains(point) }) ?? 0
+        let fraction = max(0.05, min(0.95, (point.x - frames[i].minX) / frames[i].width))
+        plants.append(AquaticPlant(display: displayIDs[i], fraction: fraction))
+        plantCount = plants.count
+        refreshPlants()
+        saveAquarium()
+    }
+
+    func removePlant() {
+        guard !plants.isEmpty else { return }
+        plants.removeLast()
+        plantCount = plants.count
+        refreshPlants()
+        saveAquarium()
+    }
+
+    private func refreshPlants() {
+        let ids = Set(plants.map(\.id))
+        for id in Array(plantWindows.keys) where !ids.contains(id) {
+            plantWindows.removeValue(forKey: id)?.orderOut(nil)
+        }
+        for plant in plants {
+            guard let i = displayIDs.firstIndex(of: plant.display), i < frames.count else {
+                plantWindows.removeValue(forKey: plant.id)?.orderOut(nil)
+                continue
+            }
+            let frame = frames[i]
+            let w: NSWindow
+            if let existing = plantWindows[plant.id] { w = existing }
+            else {
+                w = makeWindow(size: 100)
+                w.contentView = PlantView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+                plantWindows[plant.id] = w
+            }
+            (w.contentView as? PlantView)?.stage = plant.stage
+            w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 50, y: frame.minY + 20))
+            w.orderFrontRegardless()
+        }
+    }
+
+    private func rareEvent() {
+        switch Int.random(in: 0...3) {
+        case 0:
+            let species: Species = .random(rare: true)
+            if fish.count < limit {
+                spawn(species: species)
+                record("A rare " + species.rawValue + " arrived!")
+            }
+        case 1:
+            if let i = fish.indices.filter({ fish[$0].eggUntil == nil && fish[$0].gene == .natural }).randomElement() {
+                fish[i].gene = [.golden, .pastel, .midnight, .albino].randomElement()!
+                record(fish[i].name + " developed a " + fish[i].gene.rawValue + " color!")
+            }
+        case 2:
+            if fish.count < limit, let frame = frames.randomElement() {
+                var egg = PixelFish(position: CGPoint(x: frame.midX, y: frame.midY), species: .random(rare: true), now: time, baby: true, eggUntil: time + 45)
+                egg.gene = [.natural, .golden, .pastel].randomElement()!
+                fish.append(egg)
+                population = fish.count
+                record("A mysterious egg appeared.")
+            }
+        default:
+            if let f = frames.randomElement() {
+                feed(at: CGPoint(x: f.midX, y: f.midY))
+                record("A surprise food shower appeared.")
+            }
+        }
+        saveAquarium()
     }
 
     private func contains(_ point: CGPoint) -> Bool { frames.contains { $0.contains(point) } }
@@ -183,7 +335,7 @@ final class AquariumManager: ObservableObject {
     private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
     private func asleep(_ f: PixelFish) -> Bool {
         let hour = Calendar.current.component(.hour, from: Date())
-        return nightSleep && (hour >= 23 || hour < 7) && f.panicUntil <= time
+        return nightSleep && (f.species.nocturnal ? (hour >= 7 && hour < 23) : (hour >= 23 || hour < 7)) && f.panicUntil <= time
     }
     private func steer(_ i: Int, toward target: CGPoint, strength: CGFloat) {
         let p = fish[i].position
@@ -202,19 +354,24 @@ final class AquariumManager: ObservableObject {
             if adaptWallpaper { refreshWallpaper() }
         }
         if time >= nextRare {
-            nextRare = time + Double.random(in: 120...300)
-            spawn(species: .random(rare: true))
+            nextRare = time + Double.random(in: 300...900)
+            rareEvent()
         }
+        if time - lastSave >= 30 { lastSave = time; saveAquarium() }
+        if time - lastPlantRefresh >= 60 { lastPlantRefresh = time; refreshPlants() }
+        let schoolSnapshot = fish
         let mouse = NSEvent.mouseLocation
         let dockFrame = NSScreen.main?.visibleFrame
         let gather = dockGathering && Int(time / 35) % 4 == 3
-        var eggs: [(CGPoint, Species)] = []
+        var eggs: [PixelFish] = []
         for i in fish.indices {
             if let hatch = fish[i].eggUntil {
                 if time >= hatch {
                     fish[i].eggUntil = nil
                     fish[i].bornAt = time
                     discover(fish[i].species)
+                    record(fish[i].name + " hatched!")
+                    saveAquarium()
                 }
                 continue
             }
@@ -248,6 +405,26 @@ final class AquariumManager: ObservableObject {
                 } else if let friend = fish[i].friend, let other = fish.first(where: { $0.id == friend }), distance(p, other.position) > 95 {
                     steer(i, toward: other.position, strength: 1.0)
                 }
+                if schooling && fish[i].species.schools {
+                    let species = fish[i].species
+                    let id = fish[i].id
+                    let neighbors = schoolSnapshot.filter { $0.id != id && $0.species == species && $0.eggUntil == nil && distance($0.position, p) < 220 }
+                    for other in neighbors {
+                        let d = distance(p, other.position)
+                        if d < 48 { steer(i, toward: other.position, strength: -1.4) }
+                        else {
+                            steer(i, toward: other.position, strength: 0.35)
+                            fish[i].velocity.x += (other.velocity.x - fish[i].velocity.x) * 0.012
+                            fish[i].velocity.y += (other.velocity.y - fish[i].velocity.y) * 0.012
+                        }
+                    }
+                }
+                if !projectorDisplay.isEmpty, personality == .explorer, food == nil,
+                   let j = displayIDs.firstIndex(of: projectorDisplay), j < frames.count,
+                   Int(time / 60) % 3 == 2 {
+                    let target = frames[j]
+                    steer(i, toward: CGPoint(x: target.midX, y: target.midY), strength: 1.2)
+                }
                 if fish[i].friend == nil && personality == .social {
                     if let other = fish.first(where: { $0.id != fish[i].id && $0.eggUntil == nil && $0.friend == nil && distance($0.position, p) < 180 }),
                        let j = fish.firstIndex(where: { $0.id == other.id }) {
@@ -259,11 +436,16 @@ final class AquariumManager: ObservableObject {
                 if fish[i].meals >= 3 && time - fish[i].lastEgg > 90 && fish[i].friend != nil && fish.count + eggs.count < limit {
                     fish[i].lastEgg = time
                     fish[i].meals -= 3
-                    eggs.append((p, fish[i].species))
+                    var egg = PixelFish(position: p, species: fish[i].species, now: time, baby: true, eggUntil: time + 45)
+                    let partner = schoolSnapshot.first { $0.id == fish[i].friend && $0.species == fish[i].species }
+                    egg.gene = .inherited(fish[i].gene, partner?.gene ?? fish[i].gene)
+                    egg.personality = Bool.random() ? fish[i].personality : (partner?.personality ?? egg.personality)
+                    egg.parents = [fish[i].id] + (partner.map { [$0.id] } ?? [])
+                    eggs.append(egg)
                 }
             }
             // Velocity is stored at 1x; scale travel only, leaving timers unchanged.
-            let cruise: CGFloat = fish[i].personality == .explorer ? 85 :
+            let cruise: CGFloat = fish[i].species.crawler ? (fish[i].species == .snail ? 13 : 27) : fish[i].personality == .explorer ? 85 :
                 fish[i].personality == .sleepy ? 35 : 55
             let target: CGFloat = panic ? 145 : sleeping ? 6 :
                 cruise * (0.9 + 0.1 * CGFloat(sin(time * 0.9 + fish[i].phase)))
@@ -277,7 +459,13 @@ final class AquariumManager: ObservableObject {
             let length = max(minimum, min(cap, eased))
             fish[i].velocity = CGPoint(x: cos(heading) * length, y: sin(heading) * length)
             let step = CGFloat(dt * swimSpeed)
-            let next = CGPoint(x: p.x + fish[i].velocity.x * step, y: p.y + fish[i].velocity.y * step)
+            var next = CGPoint(x: p.x + fish[i].velocity.x * step, y: p.y + fish[i].velocity.y * step)
+            if fish[i].species.crawler, let frame = frames.first(where: { $0.contains(p) }) {
+                let floor = frame.minY + 65
+                let direction: CGFloat = fish[i].velocity.x >= 0 ? 1 : -1
+                let descent = max(-length * step, min(length * step, floor - p.y))
+                next = CGPoint(x: p.x + direction * length * step, y: p.y + descent)
+            }
             if contains(next) {
                 fish[i].position = next
             } else {
@@ -301,10 +489,11 @@ final class AquariumManager: ObservableObject {
             if abs(fish[i].velocity.x) > 2 { fish[i].facingRight = fish[i].velocity.x > 0 }
             if !sleeping && fish[i].size < 4.8 { fish[i].size = min(4.8, fish[i].size + CGFloat(dt) * 0.006) }
         }
-        for (p,s) in eggs {
-            fish.append(PixelFish(position: p, species: s, now: time, baby: true, eggUntil: time + 45))
+        if !eggs.isEmpty {
+            fish.append(contentsOf: eggs)
+            population = fish.count
+            saveAquarium()
         }
-        if !eggs.isEmpty { population = fish.count }
         if let meal = food {
             if meal.expires < time || meal.servings <= 0 {
                 food = nil
@@ -363,12 +552,24 @@ final class AquariumManager: ObservableObject {
         population = fish.count
         render()
     }
-    func addFish() { spawn(species: .random()) }
+    func addFish() { spawn(species: .random()); saveAquarium() }
+    func addCrab() { spawn(species: .crab); saveAquarium() }
+    func addSnail() { spawn(species: .snail); saveAquarium() }
+    func sendToProjector() {
+        guard let i = displayIDs.firstIndex(of: projectorDisplay), i < frames.count else { return }
+        let f = frames[i]
+        for j in fish.indices where fish[j].eggUntil == nil && !fish[j].species.crawler {
+            fish[j].position = CGPoint(x: CGFloat.random(in: (f.minX + 1)..<f.maxX), y: CGFloat.random(in: (f.minY + 1)..<f.maxY))
+        }
+        render()
+        saveAquarium()
+    }
     func removeFish() {
         guard let removed = fish.popLast() else { return }
         for i in fish.indices where fish[i].friend == removed.id { fish[i].friend = nil }
         population = fish.count
         render()
+        saveAquarium()
     }
     func togglePause() { isPaused.toggle() }
     func reset() {
@@ -377,8 +578,9 @@ final class AquariumManager: ObservableObject {
         foodWindow?.orderOut(nil)
         foodWindow = nil
         population = 0
-        for species in Species.allCases where !species.rare { spawn(species: species) }
+        for species in Species.allCases where !species.rare && !species.crawler { spawn(species: species) }
         addFish()
         render()
+        saveAquarium()
     }
 }
