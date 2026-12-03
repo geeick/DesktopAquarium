@@ -9,7 +9,12 @@ final class AquariumManager: ObservableObject {
     @Published private(set) var discovered: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "species") ?? [])
     @Published private(set) var population = 0
     @Published var followCursor = true
-    @Published var desktopClicks = false
+    @Published private(set) var feedingMode = false
+    @Published private(set) var feedingShortcutAvailable = false
+    @Published private(set) var escapeShortcutAvailable = false
+    private var feedingPanels: [NSPanel] = []
+    private var feedingTimeout: Timer?
+    private var hotKeys: FeedingHotKeys?
     @Published var nightSleep = true
     static let speedOptions: [Double] = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4]
     @Published var swimSpeed: Double = {
@@ -27,7 +32,6 @@ final class AquariumManager: ObservableObject {
     private var wallpaperPaths: [String] = []
     private var lastWallpaperCheck = -100.0
     private var timer: Timer?
-    private var monitor: Any?
     private var time = 0.0
     private var last = ProcessInfo.processInfo.systemUptime
     private var nextRare = 90.0
@@ -40,6 +44,13 @@ final class AquariumManager: ObservableObject {
         NSApplication.shared.setActivationPolicy(.accessory)
         refreshScreens()
         reset()
+        let keys = FeedingHotKeys { [weak self] action in
+            guard let self = self else { return }
+            if action == 1 { self.toggleFeedingMode() }
+            else if action == 2 { self.stopFeedingMode() }
+        }
+        hotKeys = keys
+        feedingShortcutAvailable = keys.registerToggle()
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged(_:)), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         let tick = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.update() }
@@ -49,7 +60,11 @@ final class AquariumManager: ObservableObject {
         timer = tick
     }
 
-    @objc private func screensChanged(_ note: Notification) { refreshScreens() }
+    @objc private func screensChanged(_ note: Notification) {
+        // Release input immediately when the display layout changes.
+        stopFeedingMode()
+        refreshScreens()
+    }
 
     private func refreshScreens() {
         frames = NSScreen.screens.map(\.frame)
@@ -83,18 +98,62 @@ final class AquariumManager: ObservableObject {
         }
     }
 
-    func setDesktopClicks(_ enabled: Bool) {
-        desktopClicks = enabled
-        if let monitor = monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-        guard enabled else { return }
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            let count = event.clickCount
-            let point = NSEvent.mouseLocation
-            Task { @MainActor in
-                if count >= 2 { self?.scatter(at: point) }
-                else if count == 1 { self?.feed(at: point) }
+    func toggleFeedingMode() {
+        if feedingMode { stopFeedingMode() } else { startFeedingMode() }
+    }
+
+    private func startFeedingMode() {
+        guard !feedingMode, !NSScreen.screens.isEmpty else { return }
+        escapeShortcutAvailable = hotKeys?.registerEscape() ?? false
+        feedingMode = true
+        for screen in NSScreen.screens {
+            // Exclude the menu bar and Dock so the menu can always exit mode.
+            let rect = screen.visibleFrame
+            let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.isReleasedWhenClosed = false
+            panel.ignoresMouseEvents = false
+            panel.hidesOnDeactivate = false
+            panel.becomesKeyOnlyIfNeeded = true
+            panel.level = .floating
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            let view = FeedingOverlay(frame: CGRect(origin: .zero, size: rect.size))
+            view.onClick = { [weak self] point, count in
+                guard let self = self, self.feedingMode else { return }
+                if count >= 2 { self.scatter(at: point) }
+                else { self.feed(at: point) }
+                self.restartFeedingTimeout()
             }
+            view.onExit = { [weak self] in self?.stopFeedingMode() }
+            panel.contentView = view
+            panel.setFrame(rect, display: true)
+            panel.orderFrontRegardless()
+            feedingPanels.append(panel)
         }
+        restartFeedingTimeout()
+    }
+
+    private func restartFeedingTimeout() {
+        feedingTimeout?.invalidate()
+        // Safety fallback if Escape is unavailable or the user forgets the mode.
+        let timeout = Timer(timeInterval: 120, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.stopFeedingMode() }
+        }
+        RunLoop.main.add(timeout, forMode: .common)
+        feedingTimeout = timeout
+    }
+
+    func stopFeedingMode() {
+        feedingTimeout?.invalidate()
+        feedingTimeout = nil
+        feedingPanels.forEach { $0.orderOut(nil) }
+        feedingPanels.removeAll()
+        hotKeys?.unregisterEscape()
+        escapeShortcutAvailable = false
+        feedingMode = false
     }
 
     func feedAtCursor() { feed(at: NSEvent.mouseLocation) }

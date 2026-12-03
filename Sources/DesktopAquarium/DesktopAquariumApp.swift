@@ -6,7 +6,7 @@ import AppKit
 struct DesktopAquariumApp: App {
     @StateObject private var aquarium = AquariumManager()
     var body: some Scene {
-        MenuBarExtra("Desktop Aquarium", systemImage: "fish") {
+        MenuBarExtra("Desktop Aquarium", systemImage: aquarium.feedingMode ? "fork.knife.circle.fill" : "fish") {
             Text("\(aquarium.population) creatures")
             Button("Add Creature") { aquarium.addFish() }
             Button("Remove Creature") { aquarium.removeFish() }
@@ -28,7 +28,15 @@ struct DesktopAquariumApp: App {
                 }
             }
             Toggle("Follow Cursor", isOn: $aquarium.followCursor)
-            Toggle("Global Clicks Feed / Scatter", isOn: Binding(get: { aquarium.desktopClicks }, set: { aquarium.setDesktopClicks($0) }))
+            Button(aquarium.feedingMode ? "Exit Feeding Mode (Esc)" : "Enter Feeding Mode (⌥F)") {
+                aquarium.toggleFeedingMode()
+            }
+            if !aquarium.feedingShortcutAvailable {
+                Text("Option+F unavailable — use this menu")
+            }
+            if aquarium.feedingMode && !aquarium.escapeShortcutAvailable {
+                Text("Escape unavailable — use Exit Feeding Mode")
+            }
             Toggle("Sleep at Night", isOn: $aquarium.nightSleep)
             Toggle("Gather Near Dock", isOn: $aquarium.dockGathering)
             Toggle("Adapt to Wallpaper", isOn: $aquarium.adaptWallpaper)
@@ -41,7 +49,10 @@ struct DesktopAquariumApp: App {
             Button(aquarium.isPaused ? "Resume" : "Pause") { aquarium.togglePause() }
             Button("Reset Aquarium") { aquarium.reset() }
             Divider()
-            Button("Quit") { NSApplication.shared.terminate(nil) }
+            Button("Quit") {
+                aquarium.stopFeedingMode()
+                NSApplication.shared.terminate(nil)
+            }
         }
     }
 }
