@@ -14,6 +14,7 @@ final class AquariumManager: ObservableObject {
     @Published private(set) var feedingMode = false
     @Published private(set) var plantingMode = false
     private var selectedPlantStyle = 0
+    private var removePlantMode = false
     private var atmosphere: [AquariumParticle] = []
     private var atmosphereWindows: [UUID: NSWindow] = [:]
     private var lastAtmosphere = 0.0
@@ -162,7 +163,7 @@ final class AquariumManager: ObservableObject {
             if action == 1 { self.toggleFeedingMode() }
             else if action == 2 { self.stopFeedingMode() }
             else if action == 3 { self.startPlanting(self.selectedPlantStyle) }
-            else if (10...14).contains(action) { self.selectInteraction(Int(action - 10)) }
+            else if (10...15).contains(action) { self.selectInteraction(Int(action - 10)) }
         }
         hotKeys = keys
         feedingShortcutAvailable = keys.registerToggle()
@@ -410,7 +411,7 @@ final class AquariumManager: ObservableObject {
             let y = plantRoot(i)
             let layer = depth(plant.id)
             w.level = aquariumLevel(layer == 0 ? 1 : layer == 1 ? 3 : 5)
-            w.alphaValue = layer == 0 ? 0.58 : 1
+            w.alphaValue = layer == 0 ? 0.78 : 1
             w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 120, y: y))
             w.orderFrontRegardless()
         }
@@ -472,22 +473,21 @@ final class AquariumManager: ObservableObject {
 
     private func selectInteraction(_ choice: Int) {
         guard feedingMode else { return }
+        removePlantMode = choice == 5
         plantingMode = choice > 0
-        if choice > 0 { selectedPlantStyle = choice - 1 }
+        if (1...4).contains(choice) { selectedPlantStyle = choice - 1 }
         for panel in feedingPanels {
             if let view = panel.contentView as? FeedingOverlay {
                 view.planting = plantingMode
-            view.selection = plantingMode ? selectedPlantStyle + 1 : 0
-            view.onSelect = { [weak self] choice in self?.selectInteraction(choice) }
                 view.selection = choice
                 view.needsDisplay = true
             }
         }
+        updatePlantToolbar()
         restartFeedingTimeout()
     }
 
     func startPlanting(_ style: Int) {
-        guard plants.count < plantLimit else { return }
         stopFeedingMode()
         selectedPlantStyle = style
         plantingMode = true
@@ -495,9 +495,28 @@ final class AquariumManager: ObservableObject {
         if !feedingMode { plantingMode = false }
     }
 
+    private func updatePlantToolbar() {
+        for panel in feedingPanels {
+            if let view = panel.contentView as? FeedingOverlay {
+                view.plantStatus = "\(plants.count)/\(plantLimit) plants" + (plants.count >= plantLimit ? " — choose Remove to free space" : "")
+                view.needsDisplay = true
+            }
+        }
+    }
+    private func removePlantAt(_ point: CGPoint) {
+        guard let i = frames.firstIndex(where: { $0.contains(point) }) else { return }
+        let frame = frames[i]
+        let root = plantRoot(i)
+        guard point.y >= root - 12 && point.y <= root + 240 else { return }
+        let matching = plants.filter { $0.display == displayIDs[i] && abs(frame.minX + frame.width * $0.fraction - point.x) < 90 }
+        if let plant = matching.min(by: { abs(frame.minX + frame.width * $0.fraction - point.x) < abs(frame.minX + frame.width * $1.fraction - point.x) }) {
+            deletePlant(plant.id)
+        }
+        updatePlantToolbar()
+    }
     private func plantAt(_ point: CGPoint) {
-        guard plants.count < plantLimit,
-              let i = frames.firstIndex(where: { $0.contains(point) }) else { return }
+        guard plants.count < plantLimit else { updatePlantToolbar(); return }
+        guard let i = frames.firstIndex(where: { $0.contains(point) }) else { return }
         let frame = frames[i]
         let fraction = max(0.04, min(0.96, (point.x - frame.minX) / frame.width))
         var plant = AquaticPlant(display: displayIDs[i], fraction: fraction)
@@ -509,6 +528,7 @@ final class AquariumManager: ObservableObject {
         record("A new plant was planted.")
         refreshPlants()
         saveAquarium()
+        updatePlantToolbar()
     }
 
     private func fertilizeNear(_ point: CGPoint) {
@@ -555,9 +575,13 @@ final class AquariumManager: ObservableObject {
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             let view = FeedingOverlay(frame: CGRect(origin: .zero, size: rect.size))
             view.planting = plantingMode
+            view.selection = plantingMode ? selectedPlantStyle + 1 : 0
+            view.onSelect = { [weak self] choice in self?.selectInteraction(choice) }
             view.onClick = { [weak self] point, count in
                 guard let self = self, self.feedingMode else { return }
-                if self.plantingMode {
+                if self.removePlantMode {
+                    if count == 1 { self.removePlantAt(point) }
+                } else if self.plantingMode {
                     if count == 1 { self.plantAt(point) }
                 } else if count >= 2 { self.scatter(at: point) }
                 else { self.fertilizeNear(point); self.feed(at: point) }
@@ -569,6 +593,7 @@ final class AquariumManager: ObservableObject {
             panel.orderFrontRegardless()
             feedingPanels.append(panel)
         }
+        updatePlantToolbar()
         restartFeedingTimeout()
     }
 
@@ -592,6 +617,7 @@ final class AquariumManager: ObservableObject {
         escapeShortcutAvailable = false
         feedingMode = false
         plantingMode = false
+        removePlantMode = false
     }
 
     func feedAtCursor() { feed(at: NSEvent.mouseLocation) }
@@ -752,7 +778,7 @@ final class AquariumManager: ObservableObject {
             let length = max(minimum, min(cap, eased))
             fish[i].velocity = CGPoint(x: cos(heading) * length, y: sin(heading) * length)
             let layer = depth(fish[i].id)
-            let step = CGFloat(dt * swimSpeed) * (layer == 0 ? 0.87 : layer == 2 ? 1.06 : 1)
+            let step = CGFloat(dt * swimSpeed) * (layer == 0 ? 0.94 : layer == 2 ? 1.03 : 1)
             var next = CGPoint(x: p.x + fish[i].velocity.x * step, y: p.y + fish[i].velocity.y * step)
             if fish[i].species.crawler, let frame = frames.first(where: { $0.contains(p) }) {
                 let floor = frame.minY + 65
@@ -839,9 +865,9 @@ final class AquariumManager: ObservableObject {
             let layer = depth(f.id)
             let level = aquariumLevel(layer == 0 ? 0 : layer == 1 ? 2 : 6)
             if w.level != level { w.level = level }
-            w.alphaValue = layer == 0 ? 0.79 : 1
+            w.alphaValue = layer == 0 ? 0.92 : 1
             // Scale the already rendered sprite slightly, not its underlying pixel grid.
-            let factor: CGFloat = layer == 0 ? 0.8 : layer == 2 ? 1.12 : 1
+            let factor: CGFloat = layer == 0 ? 0.94 : layer == 2 ? 1.05 : 1
             if let view = w.contentView as? FishView {
                 view.configure(f, time: time, asleep: asleep(f), light: light, scale: CGFloat(creatureScale), glow: glowEffects)
                 view.wantsLayer = true
@@ -851,7 +877,12 @@ final class AquariumManager: ObservableObject {
                     backing.setAffineTransform(CGAffineTransform(scaleX: factor, y: factor))
                 }
             }
-            w.setFrameOrigin(CGPoint(x: f.position.x - 70, y: f.position.y - 70))
+            var center = f.position
+            if NSScreen.screens.indices.contains(index) {
+                let safe = NSScreen.screens[index].visibleFrame
+                center.y = min(max(center.y, safe.minY + 22), safe.maxY - 25)
+            }
+            w.setFrameOrigin(CGPoint(x: center.x - 70, y: center.y - 70))
         }
     }
     private func spawn(species: Species) {

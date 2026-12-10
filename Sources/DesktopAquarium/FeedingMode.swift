@@ -48,7 +48,7 @@ final class FeedingHotKeys {
     }
     func registerChoices() {
         unregisterChoices()
-        let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5]
+        let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6]
         for (i, code) in keys.enumerated() {
             var ref: EventHotKeyRef?
             let id = EventHotKeyID(signature: Self.signature, id: UInt32(10 + i))
@@ -85,10 +85,11 @@ final class FeedingOverlay: NSView {
     var planting = false
     var selection = 0
     var onSelect: ((Int) -> Void)?
-    private let choices = ["1 Feed", "2 Kelp", "3 Glow", "4 Purple coral", "5 Pink coral"]
+    var plantStatus = ""
+    private let choices = ["1 Feed", "2 Kelp", "3 Glow", "4 Purple coral", "5 Pink coral", "6 Remove"]
     private func toolRect(_ i: Int) -> CGRect {
-        let width = min(112, (bounds.width - 20) / 5)
-        return CGRect(x: (bounds.width - width * 5) / 2 + CGFloat(i) * width, y: bounds.height - 78, width: width - 2, height: 30)
+        let width = min(112, (bounds.width - 20) / 6)
+        return CGRect(x: (bounds.width - width * 6) / 2 + CGFloat(i) * width, y: bounds.height - 78, width: width - 2, height: 30)
     }
     var onClick: ((CGPoint, Int) -> Void)?
     var onExit: (() -> Void)?
@@ -100,7 +101,7 @@ final class FeedingOverlay: NSView {
         // A faint nonzero alpha surface ensures the window receives mouse hits.
         NSColor.black.withAlphaComponent(0.035).setFill()
         NSBezierPath(rect: bounds).fill()
-        let text = planting ? "Planting mode  •  Click to plant along the bottom below your cursor  •  Esc to exit" : "Feeding mode  •  Click to feed fish or fertilize plants  •  Double-click to scatter  •  Esc / ⌥F to exit"
+        let text = selection == 5 ? "Click a plant to remove it • Esc to exit" : planting ? "Click to plant • Esc to exit" : "Click to feed • Double-click to scatter • Esc to exit"
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium),
             .foregroundColor: NSColor.white
@@ -113,6 +114,12 @@ final class FeedingOverlay: NSView {
         NSColor.black.withAlphaComponent(0.75).setFill()
         NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9).fill()
         label.draw(at: CGPoint(x: rect.minX + 12, y: rect.minY + 6))
+        let status = NSAttributedString(string: plantStatus, attributes: attributes)
+        let statusSize = status.size()
+        let statusRect = CGRect(x: (bounds.width - statusSize.width) / 2 - 8, y: bounds.height - 109, width: statusSize.width + 16, height: 22)
+        NSColor.black.withAlphaComponent(0.75).setFill()
+        NSBezierPath(roundedRect: statusRect, xRadius: 6, yRadius: 6).fill()
+        status.draw(at: CGPoint(x: statusRect.minX + 8, y: statusRect.midY - statusSize.height / 2))
         for i in choices.indices {
             let r = toolRect(i)
             (selection == i ? NSColor.systemTeal.withAlphaComponent(0.9) : NSColor.black.withAlphaComponent(0.8)).setFill()
