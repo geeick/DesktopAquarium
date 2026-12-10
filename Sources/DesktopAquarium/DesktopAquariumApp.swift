@@ -8,6 +8,7 @@ struct DesktopAquariumApp: App {
     var body: some Scene {
         MenuBarExtra("Desktop Aquarium", systemImage: aquarium.plantingMode ? "leaf.fill" : aquarium.feedingMode ? "fork.knife.circle.fill" : "fish") {
             Text("\(aquarium.population) creatures")
+            Button("Plant Mode (⌥P)") { aquarium.quickPlant() }
             Button("Manage Aquarium…") { aquarium.showManagement() }
             Button("Add Creature") { aquarium.addFish() }
             Menu("Add Specific Species") {
@@ -25,6 +26,8 @@ struct DesktopAquariumApp: App {
                     }
                 }
                 Toggle("Bioluminescence", isOn: $aquarium.glowEffects)
+                Toggle("Simulated Depth", isOn: $aquarium.depthEnabled)
+                Toggle("Bubbles and Particles", isOn: $aquarium.atmosphereEnabled)
             }
             Button("Remove Creature") { aquarium.removeFish() }
             Menu("Habitat") {

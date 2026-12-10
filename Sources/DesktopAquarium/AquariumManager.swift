@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreImage
 import Combine
 import SwiftUI
+import QuartzCore
 
 @MainActor
 final class AquariumManager: ObservableObject {
@@ -13,6 +14,76 @@ final class AquariumManager: ObservableObject {
     @Published private(set) var feedingMode = false
     @Published private(set) var plantingMode = false
     private var selectedPlantStyle = 0
+    private var atmosphere: [AquariumParticle] = []
+    private var atmosphereWindows: [UUID: NSWindow] = [:]
+    private var lastAtmosphere = 0.0
+    private var lastBubble = 0.0
+    @Published var depthEnabled = UserDefaults.standard.object(forKey: "depthEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(depthEnabled, forKey: "depthEnabled"); refreshPlants(); render() }
+    }
+    @Published var atmosphereEnabled = UserDefaults.standard.object(forKey: "atmosphereEnabled") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(atmosphereEnabled, forKey: "atmosphereEnabled")
+            if !atmosphereEnabled { clearAtmosphere() }
+        }
+    }
+    private func depth(_ id: UUID) -> Int {
+        guard depthEnabled else { return 1 }
+        let n = Int(id.uuid.0) % 10
+        return n < 3 ? 0 : n < 8 ? 1 : 2
+    }
+    private func aquariumLevel(_ offset: Int) -> NSWindow.Level {
+        NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 8 + offset)
+    }
+    private func clearAtmosphere() {
+        atmosphereWindows.values.forEach { $0.orderOut(nil) }
+        atmosphereWindows.removeAll()
+        atmosphere.removeAll()
+    }
+    private func updateAtmosphere() {
+        guard atmosphereEnabled else { return }
+        let dt = time - lastAtmosphere
+        guard dt >= 0.1 else { return }
+        lastAtmosphere = time
+        if time - lastBubble >= 1.8 && atmosphere.count < 12 {
+            lastBubble = time
+            var origin: CGPoint?
+            if Bool.random(), let plant = plants.randomElement(), let i = displayIDs.firstIndex(of: plant.display), i < frames.count {
+                origin = CGPoint(x: frames[i].minX + frames[i].width * plant.fraction, y: plantRoot(i) + 18)
+            } else if let creature = fish.filter({ $0.eggUntil == nil }).randomElement() {
+                origin = creature.position
+            }
+            if let origin = origin {
+                let particle = AquariumParticle(position: origin, bubble: true, born: time)
+                atmosphere.append(particle)
+            }
+            if atmosphere.count < 12, let frame = frames.randomElement() {
+                atmosphere.append(AquariumParticle(position: CGPoint(x: CGFloat.random(in: frame.minX..<frame.maxX), y: CGFloat.random(in: frame.minY..<frame.maxY)), bubble: false, born: time))
+            }
+        }
+        for i in atmosphere.indices {
+            atmosphere[i].position.y += CGFloat(min(dt, 0.25)) * (atmosphere[i].bubble ? 20 : 3)
+            atmosphere[i].position.x += CGFloat(sin(time * 0.8 + atmosphere[i].phase) * min(dt, 0.25) * 5)
+        }
+        atmosphere.removeAll { time - $0.born > ($0.bubble ? 9 : 16) || !contains($0.position) }
+        let ids = Set(atmosphere.map(\.id))
+        for id in Array(atmosphereWindows.keys) where !ids.contains(id) {
+            atmosphereWindows.removeValue(forKey: id)?.orderOut(nil)
+        }
+        for particle in atmosphere {
+            let w: NSWindow
+            if let existing = atmosphereWindows[particle.id] { w = existing }
+            else {
+                w = makeWindow(size: 12)
+                w.contentView = AquariumParticleView(bubble: particle.bubble)
+                w.level = aquariumLevel(particle.bubble ? 4 : 0)
+                atmosphereWindows[particle.id] = w
+                w.orderFrontRegardless()
+            }
+            w.alphaValue = CGFloat(max(0, min(1, (particle.bubble ? 9 : 16) - (time - particle.born)))) * (particle.bubble ? 0.65 : 0.32)
+            w.setFrameOrigin(CGPoint(x: particle.position.x - 6, y: particle.position.y - 6))
+        }
+    }
     @Published private(set) var feedingShortcutAvailable = false
     @Published private(set) var escapeShortcutAvailable = false
     private var feedingPanels: [NSPanel] = []
@@ -90,9 +161,12 @@ final class AquariumManager: ObservableObject {
             guard let self = self else { return }
             if action == 1 { self.toggleFeedingMode() }
             else if action == 2 { self.stopFeedingMode() }
+            else if action == 3 { self.startPlanting(self.selectedPlantStyle) }
+            else if (10...14).contains(action) { self.selectInteraction(Int(action - 10)) }
         }
         hotKeys = keys
         feedingShortcutAvailable = keys.registerToggle()
+        keys.registerPlant()
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged(_:)), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         let tick = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.update() }
@@ -105,6 +179,7 @@ final class AquariumManager: ObservableObject {
     @objc private func screensChanged(_ note: Notification) {
         // Release input immediately when the display layout changes.
         stopFeedingMode()
+        clearAtmosphere()
         refreshScreens()
     }
 
@@ -333,7 +408,9 @@ final class AquariumManager: ObservableObject {
             view?.style = plant.style ?? Int(plant.id.uuid.0 % 4)
             view?.glow = glowEffects
             let y = plantRoot(i)
-            w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
+            let layer = depth(plant.id)
+            w.level = aquariumLevel(layer == 0 ? 1 : layer == 1 ? 3 : 5)
+            w.alphaValue = layer == 0 ? 0.58 : 1
             w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 120, y: y))
             w.orderFrontRegardless()
         }
@@ -391,6 +468,24 @@ final class AquariumManager: ObservableObject {
         }
     }
 
+    func quickPlant() { startPlanting(selectedPlantStyle) }
+
+    private func selectInteraction(_ choice: Int) {
+        guard feedingMode else { return }
+        plantingMode = choice > 0
+        if choice > 0 { selectedPlantStyle = choice - 1 }
+        for panel in feedingPanels {
+            if let view = panel.contentView as? FeedingOverlay {
+                view.planting = plantingMode
+            view.selection = plantingMode ? selectedPlantStyle + 1 : 0
+            view.onSelect = { [weak self] choice in self?.selectInteraction(choice) }
+                view.selection = choice
+                view.needsDisplay = true
+            }
+        }
+        restartFeedingTimeout()
+    }
+
     func startPlanting(_ style: Int) {
         guard plants.count < plantLimit else { return }
         stopFeedingMode()
@@ -443,6 +538,7 @@ final class AquariumManager: ObservableObject {
         guard !feedingMode, !NSScreen.screens.isEmpty else { return }
         escapeShortcutAvailable = hotKeys?.registerEscape() ?? false
         feedingMode = true
+        hotKeys?.registerChoices()
         for screen in NSScreen.screens {
             // Exclude the menu bar and Dock so the menu can always exit mode.
             let rect = screen.visibleFrame
@@ -492,6 +588,7 @@ final class AquariumManager: ObservableObject {
         feedingPanels.forEach { $0.orderOut(nil) }
         feedingPanels.removeAll()
         hotKeys?.unregisterEscape()
+        hotKeys?.unregisterChoices()
         escapeShortcutAvailable = false
         feedingMode = false
         plantingMode = false
@@ -538,6 +635,7 @@ final class AquariumManager: ObservableObject {
         last = now
         if isPaused { return }
         time += dt
+        updateAtmosphere()
         if time - lastWallpaperCheck > 60 {
             lastWallpaperCheck = time
             if adaptWallpaper { refreshWallpaper() }
@@ -653,7 +751,8 @@ final class AquariumManager: ObservableObject {
             let cap: CGFloat = panic ? 145 : sleeping ? 6 : cruise * 1.15
             let length = max(minimum, min(cap, eased))
             fish[i].velocity = CGPoint(x: cos(heading) * length, y: sin(heading) * length)
-            let step = CGFloat(dt * swimSpeed)
+            let layer = depth(fish[i].id)
+            let step = CGFloat(dt * swimSpeed) * (layer == 0 ? 0.87 : layer == 2 ? 1.06 : 1)
             var next = CGPoint(x: p.x + fish[i].velocity.x * step, y: p.y + fish[i].velocity.y * step)
             if fish[i].species.crawler, let frame = frames.first(where: { $0.contains(p) }) {
                 let floor = frame.minY + 65
@@ -737,7 +836,21 @@ final class AquariumManager: ObservableObject {
             }
             let index = frames.firstIndex(where: { $0.contains(f.position) }) ?? 0
             let light = adaptWallpaper && index < lightScreens.count ? lightScreens[index] : true
-            (w.contentView as? FishView)?.configure(f, time: time, asleep: asleep(f), light: light, scale: CGFloat(creatureScale), glow: glowEffects)
+            let layer = depth(f.id)
+            let level = aquariumLevel(layer == 0 ? 0 : layer == 1 ? 2 : 6)
+            if w.level != level { w.level = level }
+            w.alphaValue = layer == 0 ? 0.79 : 1
+            // Scale the already rendered sprite slightly, not its underlying pixel grid.
+            let factor: CGFloat = layer == 0 ? 0.8 : layer == 2 ? 1.12 : 1
+            if let view = w.contentView as? FishView {
+                view.configure(f, time: time, asleep: asleep(f), light: light, scale: CGFloat(creatureScale), glow: glowEffects)
+                view.wantsLayer = true
+                if let backing = view.layer {
+                    backing.magnificationFilter = .nearest
+                    backing.minificationFilter = .nearest
+                    backing.setAffineTransform(CGAffineTransform(scaleX: factor, y: factor))
+                }
+            }
             w.setFrameOrigin(CGPoint(x: f.position.x - 70, y: f.position.y - 70))
         }
     }

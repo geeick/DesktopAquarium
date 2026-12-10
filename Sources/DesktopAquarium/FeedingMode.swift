@@ -8,6 +8,8 @@ final class FeedingHotKeys {
     private var handler: EventHandlerRef?
     private var toggle: EventHotKeyRef?
     private var escape: EventHotKeyRef?
+    private var plant: EventHotKeyRef?
+    private var choices: [EventHotKeyRef] = []
     private let action: (UInt32) -> Void
     private static let signature: OSType = 0x44514151 // DQAQ
 
@@ -39,6 +41,24 @@ final class FeedingHotKeys {
                                    GetApplicationEventTarget(), 0, &toggle) == noErr
     }
 
+    func registerPlant() {
+        guard handler != nil, plant == nil else { return }
+        let id = EventHotKeyID(signature: Self.signature, id: 3)
+        RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(optionKey), id, GetApplicationEventTarget(), 0, &plant)
+    }
+    func registerChoices() {
+        unregisterChoices()
+        let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5]
+        for (i, code) in keys.enumerated() {
+            var ref: EventHotKeyRef?
+            let id = EventHotKeyID(signature: Self.signature, id: UInt32(10 + i))
+            if RegisterEventHotKey(UInt32(code), 0, id, GetApplicationEventTarget(), 0, &ref) == noErr, let ref = ref { choices.append(ref) }
+        }
+    }
+    func unregisterChoices() {
+        for ref in choices { UnregisterEventHotKey(ref) }
+        choices.removeAll()
+    }
     func registerEscape() -> Bool {
         guard handler != nil else { return false }
         if escape != nil { return true }
@@ -55,12 +75,21 @@ final class FeedingHotKeys {
     deinit {
         if let escape = escape { UnregisterEventHotKey(escape) }
         if let toggle = toggle { UnregisterEventHotKey(toggle) }
+        if let plant = plant { UnregisterEventHotKey(plant) }
+        for ref in choices { UnregisterEventHotKey(ref) }
         if let handler = handler { RemoveEventHandler(handler) }
     }
 }
 
 final class FeedingOverlay: NSView {
     var planting = false
+    var selection = 0
+    var onSelect: ((Int) -> Void)?
+    private let choices = ["1 Feed", "2 Kelp", "3 Glow", "4 Purple coral", "5 Pink coral"]
+    private func toolRect(_ i: Int) -> CGRect {
+        let width = min(112, (bounds.width - 20) / 5)
+        return CGRect(x: (bounds.width - width * 5) / 2 + CGFloat(i) * width, y: bounds.height - 78, width: width - 2, height: 30)
+    }
     var onClick: ((CGPoint, Int) -> Void)?
     var onExit: (() -> Void)?
     override var isOpaque: Bool { false }
@@ -84,11 +113,20 @@ final class FeedingOverlay: NSView {
         NSColor.black.withAlphaComponent(0.75).setFill()
         NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9).fill()
         label.draw(at: CGPoint(x: rect.minX + 12, y: rect.minY + 6))
+        for i in choices.indices {
+            let r = toolRect(i)
+            (selection == i ? NSColor.systemTeal.withAlphaComponent(0.9) : NSColor.black.withAlphaComponent(0.8)).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
+            let title = NSAttributedString(string: choices[i], attributes: attributes)
+            title.draw(at: CGPoint(x: r.midX - title.size().width / 2, y: r.midY - title.size().height / 2))
+        }
     }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
     override func mouseDown(with event: NSEvent) {
         guard let window = window else { return }
+        let local = convert(event.locationInWindow, from: nil)
+        if let i = choices.indices.first(where: { toolRect($0).contains(local) }) { onSelect?(i); return }
         onClick?(window.convertPoint(toScreen: event.locationInWindow), event.clickCount)
     }
     // Consume the matching release and drag; do not forward them to the desktop.
