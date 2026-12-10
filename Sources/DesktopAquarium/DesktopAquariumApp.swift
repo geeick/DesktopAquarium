@@ -6,7 +6,7 @@ import AppKit
 struct DesktopAquariumApp: App {
     @StateObject private var aquarium = AquariumManager()
     var body: some Scene {
-        MenuBarExtra("Desktop Aquarium", systemImage: aquarium.feedingMode ? "fork.knife.circle.fill" : "fish") {
+        MenuBarExtra("Desktop Aquarium", systemImage: aquarium.plantingMode ? "leaf.fill" : aquarium.feedingMode ? "fork.knife.circle.fill" : "fish") {
             Text("\(aquarium.population) creatures")
             Button("Add Creature") { aquarium.addFish() }
             Menu("Add Specific Species") {
@@ -29,12 +29,17 @@ struct DesktopAquariumApp: App {
             Menu("Habitat") {
                 Button("Add Crab") { aquarium.addCrab() }
                 Button("Add Snail") { aquarium.addSnail() }
-                Button("Plant Seaweed (\(aquarium.plantCount)/16)") { aquarium.addPlant() }
+                Menu("Plant Yourself (\(aquarium.plantCount)/16)") {
+                    Button("Green Kelp") { aquarium.startPlanting(0) }
+                    Button("Glowing Seaweed") { aquarium.startPlanting(1) }
+                    Button("Glowing Purple Coral") { aquarium.startPlanting(2) }
+                    Button("Pink Coral") { aquarium.startPlanting(3) }
+                }.disabled(aquarium.plantCount >= 16)
                 Button("Spread Plants") { aquarium.spreadPlants() }
                 Button("Redistribute Plants") { aquarium.arrangePlants() }
                 Button("Ensure Glowing Jellyfish") { aquarium.ensureJellyfish() }
                 Toggle("Natural Plant Spread", isOn: $aquarium.plantSpread)
-                Toggle("Root Plants Behind Dock", isOn: $aquarium.plantsOverDock)
+                Toggle("Plants Over Dock", isOn: $aquarium.plantsOverDock)
                 Button("Remove Last Plant") { aquarium.removePlant() }
                 Toggle("Schooling", isOn: $aquarium.schooling)
                 Menu("Projector Display") {
@@ -72,7 +77,7 @@ struct DesktopAquariumApp: App {
                 }
             }
             Toggle("Follow Cursor", isOn: $aquarium.followCursor)
-            Button(aquarium.feedingMode ? "Exit Feeding Mode (Esc)" : "Enter Feeding Mode (⌥F)") {
+            Button(aquarium.plantingMode ? "Exit Planting Mode (Esc)" : aquarium.feedingMode ? "Exit Feeding Mode (Esc)" : "Enter Feeding Mode (⌥F)") {
                 aquarium.toggleFeedingMode()
             }
             if !aquarium.feedingShortcutAvailable {

@@ -51,3 +51,6 @@ The artwork is procedural, not the full-screen concept image. No background vide
 ## Testing
 
 This version has not yet been compiled or profiled on macOS. Build locally, check Activity Monitor for DesktopAquarium and WindowServer, and verify display transitions and mouse click behavior. No measured memory or CPU claim is made.
+
+## Manual planting and Dock overlay
+Choose Habitat > Plant Yourself and select a plant type. Click on the desired display to plant at that horizontal position, rooted at the bottom; Escape exits. Existing locations are saved and no longer rearranged on launch or automatic planting. Explicit Redistribute Plants still rearranges them. In Feeding Mode, click near a growing plant to add two hours of growth to the nearest immature plant, as well as feeding fish. Plants grow a stage every six hours of real time (including offline), reaching maturity after 24 hours or up to 12 fertilizer clicks. Planting uses the same temporary click-blocking overlay as feeding. Maximum 16 plants. Plant geometry snaps to the default adult fish's two-point grid; baby and size-adjusted fish may use different pixel sizes. Plants Over Dock places plant windows above the Dock while remaining click-through; they can also visually overlap normal windows in their area. Turn it off for desktop-only plants.

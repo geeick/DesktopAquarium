@@ -60,6 +60,7 @@ final class FeedingHotKeys {
 }
 
 final class FeedingOverlay: NSView {
+    var planting = false
     var onClick: ((CGPoint, Int) -> Void)?
     var onExit: (() -> Void)?
     override var isOpaque: Bool { false }
@@ -70,7 +71,7 @@ final class FeedingOverlay: NSView {
         // A faint nonzero alpha surface ensures the window receives mouse hits.
         NSColor.black.withAlphaComponent(0.035).setFill()
         NSBezierPath(rect: bounds).fill()
-        let text = "Feeding mode  •  Click to feed  •  Double-click to scatter  •  Esc / ⌥F to exit"
+        let text = planting ? "Planting mode  •  Click to plant along the bottom below your cursor  •  Esc to exit" : "Feeding mode  •  Click to feed fish or fertilize plants  •  Double-click to scatter  •  Esc / ⌥F to exit"
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium),
             .foregroundColor: NSColor.white

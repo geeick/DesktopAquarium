@@ -11,6 +11,8 @@ final class AquariumManager: ObservableObject {
     @Published private(set) var population = 0
     @Published var followCursor = true
     @Published private(set) var feedingMode = false
+    @Published private(set) var plantingMode = false
+    private var selectedPlantStyle = 0
     @Published private(set) var feedingShortcutAvailable = false
     @Published private(set) var escapeShortcutAvailable = false
     private var feedingPanels: [NSPanel] = []
@@ -72,7 +74,6 @@ final class AquariumManager: ObservableObject {
         NSApplication.shared.setActivationPolicy(.accessory)
         refreshScreens()
         if !restoreAquarium() { reset() }
-        arrangePlants()
         ensureJellyfish()
         refreshPlants()
         saveAquarium()
@@ -212,7 +213,8 @@ final class AquariumManager: ObservableObject {
         plant.vertical = 0
         plants.append(plant)
         plantCount = plants.count
-        arrangePlants()
+        refreshPlants()
+        saveAquarium()
     }
 
     func spreadPlants() {
@@ -250,8 +252,10 @@ final class AquariumManager: ObservableObject {
             view?.style = plant.style ?? Int(plant.id.uuid.0 % 4)
             view?.glow = glowEffects
             let y = frame.minY + (plantsOverDock ? 0 : max(0, NSScreen.screens[i].visibleFrame.minY - frame.minY))
-            // Root behind the Dock, never cover its icons or normal app windows.
-            w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
+            // Above Dock when requested, but remain click-through.
+            w.level = plantsOverDock
+                ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
+                : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
             w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 120, y: y))
             w.orderFrontRegardless()
         }
@@ -309,6 +313,49 @@ final class AquariumManager: ObservableObject {
         }
     }
 
+    func startPlanting(_ style: Int) {
+        guard plants.count < plantLimit else { return }
+        stopFeedingMode()
+        selectedPlantStyle = style
+        plantingMode = true
+        startFeedingMode()
+        if !feedingMode { plantingMode = false }
+    }
+
+    private func plantAt(_ point: CGPoint) {
+        guard plants.count < plantLimit,
+              let i = frames.firstIndex(where: { $0.contains(point) }) else { return }
+        let frame = frames[i]
+        let fraction = max(0.04, min(0.96, (point.x - frame.minX) / frame.width))
+        var plant = AquaticPlant(display: displayIDs[i], fraction: fraction)
+        plant.style = selectedPlantStyle
+        plant.vertical = 0
+        plants.append(plant)
+        plantCount = plants.count
+        record("A new plant was planted.")
+        refreshPlants()
+        saveAquarium()
+    }
+
+    private func fertilizeNear(_ point: CGPoint) {
+        guard let i = frames.firstIndex(where: { $0.contains(point) }) else { return }
+        let frame = frames[i]
+        let root = frame.minY + (plantsOverDock ? 0 : max(0, NSScreen.screens[i].visibleFrame.minY - frame.minY))
+        let candidates = plants.indices.filter { index in
+            let plant = plants[index]
+            let x = frame.minX + frame.width * plant.fraction
+            return plant.display == displayIDs[i] && plant.stage < 5 &&
+                abs(point.x - x) <= 90 && point.y >= root && point.y <= root + CGFloat(65 + plant.stage * 35)
+        }
+        guard let index = candidates.min(by: {
+            abs(point.x - frame.minX - frame.width * plants[$0].fraction) <
+            abs(point.x - frame.minX - frame.width * plants[$1].fraction)
+        }) else { return }
+        plants[index].fertilizerHours = (plants[index].fertilizerHours ?? 0) + 2
+        refreshPlants()
+        saveAquarium()
+    }
+
     func toggleFeedingMode() {
         if feedingMode { stopFeedingMode() } else { startFeedingMode() }
     }
@@ -332,10 +379,13 @@ final class AquariumManager: ObservableObject {
             panel.level = .floating
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             let view = FeedingOverlay(frame: CGRect(origin: .zero, size: rect.size))
+            view.planting = plantingMode
             view.onClick = { [weak self] point, count in
                 guard let self = self, self.feedingMode else { return }
-                if count >= 2 { self.scatter(at: point) }
-                else { self.feed(at: point) }
+                if self.plantingMode {
+                    if count == 1 { self.plantAt(point) }
+                } else if count >= 2 { self.scatter(at: point) }
+                else { self.fertilizeNear(point); self.feed(at: point) }
                 self.restartFeedingTimeout()
             }
             view.onExit = { [weak self] in self?.stopFeedingMode() }
@@ -365,6 +415,7 @@ final class AquariumManager: ObservableObject {
         hotKeys?.unregisterEscape()
         escapeShortcutAvailable = false
         feedingMode = false
+        plantingMode = false
     }
 
     func feedAtCursor() { feed(at: NSEvent.mouseLocation) }

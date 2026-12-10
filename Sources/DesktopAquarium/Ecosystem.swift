@@ -8,7 +8,11 @@ struct AquaticPlant: Codable, Identifiable {
     var planted = Date()
     var vertical: CGFloat? = nil
     var style: Int? = nil
-    var stage: Int { max(1, min(5, 1 + Int(max(0, Date().timeIntervalSince(planted)) / 21600))) }
+    var fertilizerHours: Double? = nil
+    var stage: Int {
+        let hours = max(0, Date().timeIntervalSince(planted)) / 3600 + (fertilizerHours ?? 0)
+        return max(1, min(5, 1 + Int(hours / 6)))
+    }
 }
 
 struct AquariumSave: Codable {
@@ -38,7 +42,12 @@ final class PlantView: NSView {
         let dark = base.blended(withFraction: 0.40, of: .black) ?? base
         func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: NSColor) {
             ctx.setFillColor(color.cgColor)
-            ctx.fill(CGRect(x: x.rounded(), y: y.rounded(), width: w, height: h))
+            // Match the default adult fish's two-point pixel grid.
+            let unit: CGFloat = 2
+            ctx.fill(CGRect(x: (x / unit).rounded() * unit,
+                            y: (y / unit).rounded() * unit,
+                            width: max(unit, (w / unit).rounded() * unit),
+                            height: max(unit, (h / unit).rounded() * unit)))
         }
         func tip(_ x: CGFloat, _ y: CGFloat) {
             guard glow && (style == 1 || style == 2) else { return }

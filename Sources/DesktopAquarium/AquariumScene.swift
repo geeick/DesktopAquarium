@@ -76,8 +76,8 @@ final class FishView: NSView {
         bitmap.setShouldAntialias(false)
         let rows = egg ? ["..OO..",".OWWO.","OWWWWO","OWWHWO",".OWWO.","..OO.."] : species.art
         let width = rows.map { $0.count }.max() ?? 17
-        let originX = ((bounds.width - CGFloat(width) * pixel) / 2).rounded()
-        let originY = ((bounds.height - CGFloat(rows.count) * pixel) / 2).rounded()
+        let originX = (((bounds.width - CGFloat(width) * pixel) / 2) / pixel).rounded() * pixel
+        let originY = (((bounds.height - CGFloat(rows.count) * pixel) / 2) / pixel).rounded() * pixel
         let base = gene.tint(species.color)
         let outline: NSColor = lightBackground ? NSColor(calibratedWhite: 0.13, alpha: 1) : NSColor(calibratedWhite: 0.31, alpha: 1)
         if glow {
