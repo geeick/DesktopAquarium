@@ -9,11 +9,30 @@ struct DesktopAquariumApp: App {
         MenuBarExtra("Desktop Aquarium", systemImage: aquarium.feedingMode ? "fork.knife.circle.fill" : "fish") {
             Text("\(aquarium.population) creatures")
             Button("Add Creature") { aquarium.addFish() }
+            Menu("Add Specific Species") {
+                ForEach(Species.allCases.filter { !$0.rare }, id: \.self) { species in
+                    Button(species.rawValue.capitalized) { aquarium.addSpecies(species) }
+                }
+            }
+            Menu("Appearance") {
+                ForEach([0.75, 1.0, 1.25, 1.5], id: \.self) { scale in
+                    Button {
+                        aquarium.creatureScale = scale
+                    } label: {
+                        if aquarium.creatureScale == scale { Label("\(scale.formatted())× size", systemImage: "checkmark") }
+                        else { Text("\(scale.formatted())× size") }
+                    }
+                }
+                Toggle("Bioluminescence", isOn: $aquarium.glowEffects)
+            }
             Button("Remove Creature") { aquarium.removeFish() }
             Menu("Habitat") {
                 Button("Add Crab") { aquarium.addCrab() }
                 Button("Add Snail") { aquarium.addSnail() }
-                Button("Plant Seaweed (\(aquarium.plantCount)/8)") { aquarium.addPlant() }
+                Button("Plant Seaweed (\(aquarium.plantCount)/16)") { aquarium.addPlant() }
+                Button("Spread Plants") { aquarium.spreadPlants() }
+                Toggle("Natural Plant Spread", isOn: $aquarium.plantSpread)
+                Toggle("Plants Over Dock", isOn: $aquarium.plantsOverDock)
                 Button("Remove Last Plant") { aquarium.removePlant() }
                 Toggle("Schooling", isOn: $aquarium.schooling)
                 Menu("Projector Display") {

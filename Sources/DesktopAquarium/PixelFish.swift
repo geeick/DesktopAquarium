@@ -1,8 +1,8 @@
 import AppKit
 
 enum Species: String, CaseIterable, Codable {
-    case goldfish, clownfish, tetra, puffer, axolotl, jellyfish, moonfish, crab, snail, lanternfish
-    var rare: Bool { self == .moonfish || self == .jellyfish || self == .lanternfish }
+    case goldfish, clownfish, tetra, puffer, axolotl, jellyfish, moonfish, crab, snail, lanternfish, angelfish, betta, seahorse
+    var rare: Bool { self == .moonfish || self == .jellyfish || self == .lanternfish || self == .seahorse }
     var nocturnal: Bool { self == .moonfish || self == .lanternfish || self == .jellyfish }
     var crawler: Bool { self == .crab || self == .snail }
     var schools: Bool { self == .tetra || self == .clownfish || self == .goldfish }
@@ -20,6 +20,9 @@ enum Species: String, CaseIterable, Codable {
     }
     var color: NSColor {
         switch self {
+        case .angelfish: return .systemYellow
+        case .betta: return .systemBlue
+        case .seahorse: return .systemOrange
         case .crab: return .systemRed
         case .snail: return .systemBrown
         case .lanternfish: return .systemIndigo
@@ -34,26 +37,29 @@ enum Species: String, CaseIterable, Codable {
     }
     var art: [String] {
         switch self {
+        case .angelfish: return ["...........T..............","..........THT.............",".........THWHT............","........THWKWHT...........","..TT...OHWKWKWBO..........",".TSTT.OHWKWKWKBBO.........","..TSTOHWKWKWKWBWKO........",".TSTTOBWKWKWKWBBBO........","..TT..OBWKWKWBOO..........",".......OTWKWTO............","........TWKT..............",".........TWT..............","..........TT..............","...........T.............."]
+        case .betta: return ["..TTT.....................",".THHHTT........TT.........","THBBBBHTT....THTHT........","THBBSSBBHT..OHHHBOO.......",".THBSSBBHTTOHBBBBBWO......","..THHBBBSSOBBBBBBWKO......",".THBSSBBHTTOBBBBBBBO......","THBBBBBHTT..OSSSBOO.......","THHBBHTT.....TTTT.........",".TTHTT......TT.TT.........","...TT......TT............."]
+        case .seahorse: return ["...........TT.............","..........OHHO............",".........OHHBBO...........",".........OHBWKOOO.........","..........OBBBBBO.........","..........OBBOOO..........",".........OBHBO............","........OBHHBO.TT.........","........OBHBBO.THT........",".........OBBBO.TT.........","..........OBBO............","...........OBO............","...........OBO............",".........OOBO.............","........OBOBO.............","........OBBO..............",".........OO..............."]
         case .crab:
             return ["OO...........OO..","OBO.........OBO..",".OBO.......OBO...","..OOOOOOOOOOO....","...OBKBBBKBO.....","..OBBBBBBBBBO....","...OOOOOOOOO.....","..T.T.T.T.T.T....",".T.T.T...T.T.T..."]
         case .snail:
             return ["......OOOO.......",".....OBHHBO......","....OBHBBHBO.....","....OBHBBHBO..T.T",".....OBHHBO...OTO","..OOOOOOOOOOOOOKO",".OBBBBBBBBBBBBBBO","..OOOOOOOOOOOOOO."]
         case .lanternfish:
-            return [".............H...","............HT...","O.....OOOOOOT....","OO..OOBBBBBBOO...","OBBOBBBBBBBWKO...","OOBBBBBBBBBBBBO..","O...OBBHBHBBBO...",".....OOOOOOOO...."]
+            return [".............TTTH.........","............T...G.........","...........T..............","..TT......OOHHOO..........",".TSTT...OHHBBBBBOO........","..TSTT.OBBBBBBBBBWO.......",".TSTTOOBBBBBBBBBWKOO......","..TT.OOBBBBBBBBBBBBO......","......OSGBSGBSGBSOO.......","........OOOOOOOO.........."]
         case .goldfish:
-            return ["......OOOO.......",".....OBBBBO......","O...OBHHBBBOO....","OOBBBBBBBBBBBO...","OBBBBBBBBBBWWKO..","OOBBBBBBBBBBBBO..","O...OBBBBBBBBO...",".....OSSSSSOO....","......OOOO......."]
+            return ["..........OOOO............",".........OHHHBO...........","..TT.....OHHBBBO..........",".THST...OHHBBBBBOO........",".THHST.OHBBBBBBBBBO.......","..TSSSOBBBBBHHBBBBWO......","...TTSOBBBBHHBBBBBWKO.....","..TSSSOBBBBBBBSSBBBBO.....",".THST..OBBBBSSBBBBBO......",".TT.....OOSSSBBBBOO.......","..........OTTSOOO.........","...........TT............."]
         case .clownfish:
-            return [".......OOOO......","......OBWWBO.....","O...OOBBWWBBBO...","OOBBWWBBWWBBBBO..","OBBBWWBBWWBWKO...","OOBBWWBBWWBBBBO..","O...OOBBWWBBO....","......OOOOOO....."]
+            return [".........OOOO.............","........OBBHHOO...........","..OO...OBBWWBBBOO.........",".OBBO.OBBBWOWBBBBO........",".OBBBOBBBWOWBBWWBOO.......","..OBBOBBBWOWBBWWBWKO......",".OBBBOBBBWOWBBWWBBBB......",".OBBO.OBBBWOWBBBBOO.......","..OO...OOBBWWBBOO.........",".........OOOOOO..........."]
         case .tetra:
-            return ["........OO.......",".....OOOHHOO.....","O..OOBBBBBBBBOO..","OOBBHHHHHHHHWKO..","OBBSSSSSSSSSSBO..","O..OOBBBBBBBOO...","......OOOOOO....."]
+            return ["..........TT..............",".........THHT.............","..TT....OOOHHOOOO.........",".TSTT.OHHHHHHHHHHO........","..TSTOHHHHHHHHHHHWKO......",".TSTTOBBBBBBBBBBBBBO......","..TT..OSSSSSSSSSSOO.......","........OOOOOOOO..........",".............TT..........."]
         case .puffer:
-            return [".......O.O.......",".....OOBBBOO.....","....OBHBBHBBO....","O..OBBBBBBBBBBO..","OOBBBBBBBWWKBO...","OBBBHBBBBBBBBO...","O..OBWWSWWWBO....","....OOWWWOO......","......O.O........"]
+            return [".........T.T..............",".......TOOOOOT............","......OHHHHHHHO...........","..TT.OHHBHBBHBHO..........",".TSTOBBBBBBHBBBBO.........","..TTOBBHBBBBBWWKO.........","....OBBBBBBBBBBBO.........","....OWWWWWWWWWWBO.........",".....OWWWWWWWWOO..........","......TOOOOOOT............","........T.T..............."]
         case .axolotl:
-            return ["......T...T......",".....TT...TT.....","......OOOOO......","O...OOBBBBBOO....","OOBBBBBBKBBKO....","OBBBBBBBBHBBO....","O...OOOOOOOO.....",".....T....T......","....TT....TT....."]
+            return ["...............T.T........","..............TT.TT.......",".............TTHHTT.......","............OOHHHHOO......","..TT.......OBHHHHHHBO.....",".THHTT...OOBBBBBBWBKO.....","..THHHTOOBBBBBBBBBBBO.....","...TTHHBBBBBBBBBBBOO......",".....OOOOOOOOOOOOO........","........TT..TT............",".......TT....TT..........."]
         case .jellyfish:
-            return ["......OOOOO......","....OHHHBBBBO....","...OBBBBBBBBBO...","..OBBBKBBBKBBBO..","..OBBBBBBBBBBBO..","...OOOOOOOOOOO...","....T.T.T.T.T....",".....T.T.T.T.....","....T.T...T.T....",".....T.....T....."]
+            return ["..........HHHH............","........HHHHHHHH..........",".......HHBBBBBBHH.........","......HBBBBBBBBBBH........",".....HBBBBBBBBBBBBH.......",".....HBBHBBBBHBBBBH.......",".....HBBBBBBBBBBBBH.......","......HHHHHHHHHHHH........",".......T.T.T.T.T..........",".......T.T.T.T.T..........","........T.T.T.T...........","........T.T.T.T...........",".......T..T..T..T.........",".......T...T....T.........","........T..T...T..........","...........T...T.........."]
         case .moonfish:
-            return [".......OOO.......",".....OOHHHOO.....","O...OBHBBBHBO....","OOBBBHHBHHBBBO...","OBBBBHBBHHBWKO...","OOBBBHHBHHBBBO...","O...OBHBBBHBO....",".....OOHHHOO.....",".......OOO......."]
+            return ["..........TT..............",".........TTTT.............","........OOHHOO............","..TT...OHHHHHHO...........","..TST.OHBBBBBHHO..........","...TTOHBBBBBBBWKO.........","..TSTOHBBBBBBBBBO.........","..TT..OHBBBBBBHO..........",".......OHHHHHOO...........","........OOTTO.............",".........TTT.............."]
         }
     }
 }

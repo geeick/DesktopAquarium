@@ -24,7 +24,7 @@ Press **Option+F** to enter or exit feeding mode (or use the fish menu). Click t
 
 ## Ecosystem
 
-- Ten species including crabs, snails and lanternfish. Random events start after 90 seconds, then every 5–15 minutes of unpaused simulation: rare visitors, color changes, mystery eggs or surprise food. Population capped at 16.
+- Thirteen species including angelfish, betta, seahorse, crabs, snails and lanternfish. Random events start after 90 seconds, then every 5–15 minutes of unpaused simulation: rare visitors, color changes, mystery eggs or surprise food. Population capped at 16.
 - Personalities influence cursor attraction, shyness, and swim speed. Social creatures form friendships and tend to follow each other.
 - Feeding mode consumes clicks while active; ordinary mouse clicks work normally outside the mode. The first click of a double-click can also feed. Menu Feed and Scatter actions remain available.
 - Food gives growth; three meals and a friend allow an egg, subject to cooldown and population cap. Eggs hatch after 45 seconds of unpaused simulation. Young fish gradually grow.
@@ -34,11 +34,19 @@ Press **Option+F** to enter or exit feeding mode (or use the fish menu). Click t
 
 ## Habitat and encyclopedia
 
-Open the fish menu > Habitat to add crabs, snails or seaweed. Crabs and snails move along the display floor; plants grow one stage every six hours up to stage five, including while the app is closed. Plant count is capped at eight. Same-species schooling is optional. Jellyfish, moonfish and lanternfish are nocturnal and remain awake at night when Sleep at Night is enabled. Pufferfish inflate when startled; other species have individualized pixel animation rates. Eggs inherit a simplified color gene and personality, with a 5% mutation probability; same-species friends may contribute genes, otherwise the laying creature alone does. This is a game mechanic, not a biological model.
+Open the fish menu > Habitat to add crabs, snails or seaweed. Crabs and snails move along the display floor; plants grow one stage every six hours up to stage five, including while the app is closed. Plant count is capped at sixteen. Same-species schooling is optional. Jellyfish, moonfish and lanternfish are nocturnal and remain awake at night when Sleep at Night is enabled. Pufferfish inflate when startled; other species have individualized pixel animation rates. Eggs inherit a simplified color gene and personality, with a 5% mutation probability; same-species friends may contribute genes, otherwise the laying creature alone does. This is a game mechanic, not a biological model.
 
 Open Encyclopedia for a visual species grid, individual names, traits and recent events. The window shows a snapshot when opened. The menu collection remains live.
 
 For projector habitat, connect a projector as an extended macOS display (not mirrored), choose it by name under Habitat > Projector Display, then choose Send Fish to Projector to move swimming creatures there immediately. Explorer creatures also periodically steer toward the chosen display. The projector uses existing desktop-level windows and its own wallpaper; this is not projection mapping or geometric calibration. Display identity uses macOS display IDs and may need reselection after reconnecting hardware.
+
+## Visual update 3.1
+
+Smaller, more detailed pixel sprites, distinct silhouettes, and optional cached bioluminescence. Appearance offers creature size and glow controls. Add Specific Species allows common fish selection. Existing saved individuals retain their identity and growth; scaling is visual only.
+
+Habitat > Spread Plants adds up to four new plants, distributing them across displays and different positions. Existing plants are retained. Plants grow taller over 24 hours, with four palettes and optional glowing tips. Natural Plant Spread adds another plant after six hours since the last planting, up to 16. Plants Over Dock enables literal overlap for bottom-rooted plants; these windows remain click-through but can visually cover other windows in their small area. Disable this if distracting. Higher plants remain at desktop level.
+
+The artwork is procedural, not the full-screen concept image. No background video or full-screen effects are needed. The shared sprite cache is bounded to 96 images.
 
 ## Testing
 

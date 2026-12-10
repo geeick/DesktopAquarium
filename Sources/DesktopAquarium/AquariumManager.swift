@@ -34,6 +34,19 @@ final class AquariumManager: ObservableObject {
     private var lastPlantRefresh = -60.0
     private var encyclopediaWindow: NSWindow?
     @Published var schooling = true
+    @Published var creatureScale: Double = UserDefaults.standard.object(forKey: "creatureScale") as? Double ?? 1 {
+        didSet { UserDefaults.standard.set(creatureScale, forKey: "creatureScale"); render() }
+    }
+    @Published var glowEffects = UserDefaults.standard.object(forKey: "glowEffects") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(glowEffects, forKey: "glowEffects"); render(); refreshPlants() }
+    }
+    @Published var plantsOverDock = UserDefaults.standard.object(forKey: "plantsOverDock") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(plantsOverDock, forKey: "plantsOverDock"); refreshPlants() }
+    }
+    @Published var plantSpread = UserDefaults.standard.object(forKey: "plantSpread") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(plantSpread, forKey: "plantSpread") }
+    }
+    private let plantLimit = 16
     @Published var projectorDisplay: String = UserDefaults.standard.string(forKey: "projectorDisplay") ?? "" {
         didSet { UserDefaults.standard.set(projectorDisplay, forKey: "projectorDisplay") }
     }
@@ -113,7 +126,7 @@ final class AquariumManager: ObservableObject {
         guard let data = UserDefaults.standard.data(forKey: "aquariumStateV3"),
               let state = try? JSONDecoder().decode(AquariumSave.self, from: data) else { return false }
         fish = Array(state.fish.prefix(limit))
-        plants = Array(state.plants.prefix(8))
+        plants = Array(state.plants.prefix(plantLimit))
         time = max(0, state.clock)
         nextRare = max(time + 5, state.nextRare)
         events = Array(state.events.prefix(20))
@@ -156,14 +169,31 @@ final class AquariumManager: ObservableObject {
     }
 
     func addPlant() {
-        guard plants.count < 8, !frames.isEmpty else { return }
-        let point = NSEvent.mouseLocation
-        let i = frames.firstIndex(where: { $0.contains(point) }) ?? 0
-        let fraction = max(0.05, min(0.95, (point.x - frames[i].minX) / frames[i].width))
-        plants.append(AquaticPlant(display: displayIDs[i], fraction: fraction))
+        guard plants.count < plantLimit, !frames.isEmpty else { return }
+        // Choose the least populated display, then the widest available gap.
+        let i = frames.indices.min { left, right in
+            plants.filter { $0.display == displayIDs[left] }.count < plants.filter { $0.display == displayIDs[right] }.count
+        } ?? 0
+        let existing = plants.filter { $0.display == displayIDs[i] }
+        let candidates: [CGFloat] = [0.08, 0.23, 0.40, 0.56, 0.72, 0.91]
+        let fraction = candidates.max { left, right in
+            let l = existing.map { abs($0.fraction - left) }.min() ?? 1
+            let r = existing.map { abs($0.fraction - right) }.min() ?? 1
+            return l < r
+        } ?? 0.5
+        var plant = AquaticPlant(display: displayIDs[i], fraction: fraction)
+        plant.style = Int.random(in: 0...3)
+        // Higher-growing edge clusters and occasional mid-water sprigs.
+        plant.vertical = fraction < 0.12 || fraction > 0.88 ? CGFloat.random(in: 0.05...0.42) :
+            (Bool.random() ? 0 : CGFloat.random(in: 0.05...0.24))
+        plants.append(plant)
         plantCount = plants.count
         refreshPlants()
         saveAquarium()
+    }
+
+    func spreadPlants() {
+        for _ in 0..<min(4, plantLimit - plants.count) { addPlant() }
     }
 
     func removePlant() {
@@ -188,12 +218,21 @@ final class AquariumManager: ObservableObject {
             let w: NSWindow
             if let existing = plantWindows[plant.id] { w = existing }
             else {
-                w = makeWindow(size: 100)
-                w.contentView = PlantView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+                w = makeWindow(size: 240)
+                w.contentView = PlantView(frame: CGRect(x: 0, y: 0, width: 240, height: 240))
                 plantWindows[plant.id] = w
             }
-            (w.contentView as? PlantView)?.stage = plant.stage
-            w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 50, y: frame.minY + 20))
+            let view = w.contentView as? PlantView
+            view?.stage = plant.stage
+            view?.style = plant.style ?? Int(plant.id.uuid.0 % 4)
+            view?.glow = glowEffects
+            let vertical = plant.vertical ?? 0
+            let y = frame.minY + (plantsOverDock ? 0 : 55) + vertical * frame.height
+            // Only bottom-rooted plants may overlap the Dock. All windows remain click-through.
+            w.level = plantsOverDock && vertical < 0.03
+                ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
+                : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
+            w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 120, y: y))
             w.orderFrontRegardless()
         }
     }
@@ -358,7 +397,13 @@ final class AquariumManager: ObservableObject {
             rareEvent()
         }
         if time - lastSave >= 30 { lastSave = time; saveAquarium() }
-        if time - lastPlantRefresh >= 60 { lastPlantRefresh = time; refreshPlants() }
+        if time - lastPlantRefresh >= 60 {
+            lastPlantRefresh = time
+            if plantSpread && plants.count < plantLimit,
+               let newest = plants.map(\.planted).max(),
+               Date().timeIntervalSince(newest) >= 21600 { addPlant() }
+            refreshPlants()
+        }
         let schoolSnapshot = fish
         let mouse = NSEvent.mouseLocation
         let dockFrame = NSScreen.main?.visibleFrame
@@ -540,7 +585,7 @@ final class AquariumManager: ObservableObject {
             }
             let index = frames.firstIndex(where: { $0.contains(f.position) }) ?? 0
             let light = adaptWallpaper && index < lightScreens.count ? lightScreens[index] : true
-            (w.contentView as? FishView)?.configure(f, time: time, asleep: asleep(f), light: light)
+            (w.contentView as? FishView)?.configure(f, time: time, asleep: asleep(f), light: light, scale: CGFloat(creatureScale), glow: glowEffects)
             w.setFrameOrigin(CGPoint(x: f.position.x - 70, y: f.position.y - 70))
         }
     }
@@ -553,6 +598,7 @@ final class AquariumManager: ObservableObject {
         render()
     }
     func addFish() { spawn(species: .random()); saveAquarium() }
+    func addSpecies(_ species: Species) { spawn(species: species); saveAquarium() }
     func addCrab() { spawn(species: .crab); saveAquarium() }
     func addSnail() { spawn(species: .snail); saveAquarium() }
     func sendToProjector() {

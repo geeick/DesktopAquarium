@@ -6,6 +6,8 @@ struct AquaticPlant: Codable, Identifiable {
     var display: String
     var fraction: CGFloat
     var planted = Date()
+    var vertical: CGFloat? = nil
+    var style: Int? = nil
     var stage: Int { max(1, min(5, 1 + Int(max(0, Date().timeIntervalSince(planted)) / 21600))) }
 }
 
@@ -19,6 +21,8 @@ struct AquariumSave: Codable {
 
 final class PlantView: NSView {
     var stage = 1 { didSet { if oldValue != stage { needsDisplay = true } } }
+    var style = 0 { didSet { if oldValue != style { needsDisplay = true } } }
+    var glow = true { didSet { if oldValue != glow { needsDisplay = true } } }
     override var isOpaque: Bool { false }
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
@@ -26,21 +30,40 @@ final class PlantView: NSView {
         ctx.clear(bounds)
         ctx.setShouldAntialias(false)
         let center = bounds.midX
-        for stem in -1...1 {
-            let height = stage * 3 + (stem == 0 ? 2 : 0)
+        let palette: [NSColor] = [NSColor(calibratedRed: 0.20, green: 0.57, blue: 0.37, alpha: 1), .systemTeal, .systemPurple, .systemPink]
+        let color = palette[style % palette.count]
+        let highlight = color.blended(withFraction: 0.40, of: .white) ?? color
+        let shade = color.blended(withFraction: 0.35, of: .black) ?? color
+        func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ c: NSColor) {
+            ctx.setFillColor(c.cgColor)
+            ctx.fill(CGRect(x: x.rounded(), y: y.rounded(), width: w, height: h))
+        }
+        for stem in -2...2 {
+            let height = 10 + stage * 7 - abs(stem) * 3
             for row in 0..<height {
-                let x = center + CGFloat(stem * 10 + (row % 3 - 1) * stem * 3)
+                let bend = CGFloat(sin(Double(row) * 0.24 + Double(stem)) * Double(6 + abs(stem) * 2))
+                let x = center + CGFloat(stem * 15) + bend + CGFloat(stem * row) * 0.35
                 let y = CGFloat(5 + row * 5)
-                NSColor.systemGreen.setFill()
-                NSBezierPath(rect: CGRect(x: x, y: y, width: 5, height: 5)).fill()
-                if row % 3 == 1 {
-                    NSColor.systemMint.setFill()
-                    NSBezierPath(rect: CGRect(x: x + CGFloat(row % 2 == 0 ? -9 : 5), y: y, width: 9, height: 5)).fill()
+                block(x, y, 4, 6, shade)
+                block(x + 2, y, 3, 6, color)
+                if row % (style < 2 ? 4 : 3) == 2 {
+                    let side: CGFloat = (row / 3 + stem) % 2 == 0 ? -1 : 1
+                    for leaf in 1...3 {
+                        let offset = CGFloat(leaf * 4) * side
+                        block(x + offset, y + CGFloat(leaf * 2), 5, 4, color)
+                        block(x + offset, y + CGFloat(leaf * 2) + 2, 3, 2, highlight)
+                    }
+                }
+                if glow && (style == 1 || style == 2) && row == height - 1 {
+                    let point = CGPoint(x: x + 2, y: y + 3)
+                    let colors = [highlight.withAlphaComponent(0.55).cgColor, highlight.withAlphaComponent(0).cgColor] as CFArray
+                    if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                        ctx.drawRadialGradient(gradient, startCenter: point, startRadius: 0, endCenter: point, endRadius: 13, options: [])
+                    }
+                    block(x, y, 4, 4, .white)
                 }
             }
         }
-        NSColor.systemBrown.setFill()
-        NSBezierPath(rect: CGRect(x: center - 18, y: 0, width: 36, height: 7)).fill()
     }
 }
 
