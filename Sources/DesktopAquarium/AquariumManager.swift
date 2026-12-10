@@ -35,6 +35,13 @@ final class AquariumManager: ObservableObject {
     private var lastSave = 0.0
     private var lastPlantRefresh = -60.0
     private var encyclopediaWindow: NSWindow?
+    private var managementWindow: NSWindow?
+    @Published private(set) var speciesCounts: [Species: Int] = [:]
+    @Published private(set) var plantDetails: [AquaticPlant] = []
+    @Published var naturalPopulation = UserDefaults.standard.object(forKey: "naturalPopulation") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(naturalPopulation, forKey: "naturalPopulation") }
+    }
+    @Published private(set) var plantGrowthRate: Double = UserDefaults.standard.object(forKey: "plantGrowthRate") as? Double ?? 60
     @Published var schooling = true
     @Published var creatureScale: Double = UserDefaults.standard.object(forKey: "creatureScale") as? Double ?? 1 {
         didSet { UserDefaults.standard.set(creatureScale, forKey: "creatureScale"); render() }
@@ -74,7 +81,8 @@ final class AquariumManager: ObservableObject {
         NSApplication.shared.setActivationPolicy(.accessory)
         refreshScreens()
         if !restoreAquarium() { reset() }
-        ensureJellyfish()
+        if naturalPopulation { ensureJellyfish() }
+        for i in plants.indices where plants[i].growthUpdated == nil { plants[i].setRate(plantGrowthRate) }
         refreshPlants()
         saveAquarium()
         NotificationCenter.default.addObserver(self, selector: #selector(willQuit(_:)), name: NSApplication.willTerminateNotification, object: nil)
@@ -211,6 +219,7 @@ final class AquariumManager: ObservableObject {
         var plant = AquaticPlant(display: displayIDs[i], fraction: fraction)
         plant.style = Int.random(in: 0...3)
         plant.vertical = 0
+        plant.setRate(plantGrowthRate)
         plants.append(plant)
         plantCount = plants.count
         refreshPlants()
@@ -229,7 +238,78 @@ final class AquariumManager: ObservableObject {
         saveAquarium()
     }
 
+    private func plantRoot(_ i: Int) -> CGFloat {
+        let screen = NSScreen.screens[i]
+        return max(screen.visibleFrame.minY, screen.frame.minY + 52) + 3
+    }
+
+    func setPlantGrowthRate(_ rate: Double) {
+        guard [0.0, 1.0, 12.0, 60.0, 360.0].contains(rate) else { return }
+        for i in plants.indices { plants[i].setRate(rate) }
+        plantGrowthRate = rate
+        UserDefaults.standard.set(rate, forKey: "plantGrowthRate")
+        refreshPlants()
+        saveAquarium()
+    }
+
+    func adjustPlant(_ id: UUID, hours: Double) {
+        guard let i = plants.firstIndex(where: { $0.id == id }) else { return }
+        plants[i].setGrowth(plants[i].growth + hours)
+        refreshPlants()
+        saveAquarium()
+    }
+
+    func deletePlant(_ id: UUID) {
+        plants.removeAll { $0.id == id }
+        plantCount = plants.count
+        refreshPlants()
+        saveAquarium()
+    }
+
+    func applyPopulation(_ counts: [Species: Int]) {
+        guard counts.values.allSatisfy({ $0 >= 0 && $0 <= limit }),
+              counts.values.reduce(0,+) <= limit, !frames.isEmpty else { return }
+        naturalPopulation = false
+        for species in Species.allCases {
+            let desired = counts[species, default: 0]
+            let members = fish.filter { $0.species == species }
+            let remove = Set(members.suffix(max(0, members.count - desired)).map(\.id))
+            fish.removeAll { remove.contains($0.id) }
+        }
+        for species in Species.allCases {
+            let current = fish.filter { $0.species == species }.count
+            for _ in 0..<max(0, counts[species, default: 0] - current) { spawn(species: species) }
+        }
+        let ids = Set(fish.map(\.id))
+        for i in fish.indices {
+            if let friend = fish[i].friend, !ids.contains(friend) { fish[i].friend = nil }
+        }
+        population = fish.count
+        render()
+        saveAquarium()
+    }
+
+    func showManagement() {
+        stopFeedingMode()
+        let controller = NSHostingController(rootView: AquariumManagementView(aquarium: self))
+        if let w = managementWindow {
+            w.contentViewController = controller
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            let w = NSWindow(contentViewController: controller)
+            w.title = "Manage Aquarium"
+            w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            w.isReleasedWhenClosed = false
+            w.setContentSize(CGSize(width: 610, height: 680))
+            w.center()
+            managementWindow = w
+            w.makeKeyAndOrderFront(nil)
+        }
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
     private func refreshPlants() {
+        plantDetails = plants
         let ids = Set(plants.map(\.id))
         for id in Array(plantWindows.keys) where !ids.contains(id) {
             plantWindows.removeValue(forKey: id)?.orderOut(nil)
@@ -249,13 +329,11 @@ final class AquariumManager: ObservableObject {
             }
             let view = w.contentView as? PlantView
             view?.stage = plant.stage
+            view?.growthStep = Int(plant.growth / 24 * 44)
             view?.style = plant.style ?? Int(plant.id.uuid.0 % 4)
             view?.glow = glowEffects
-            let y = frame.minY + (plantsOverDock ? 0 : max(0, NSScreen.screens[i].visibleFrame.minY - frame.minY))
-            // Above Dock when requested, but remain click-through.
-            w.level = plantsOverDock
-                ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
-                : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
+            let y = plantRoot(i)
+            w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
             w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 120, y: y))
             w.orderFrontRegardless()
         }
@@ -330,6 +408,7 @@ final class AquariumManager: ObservableObject {
         var plant = AquaticPlant(display: displayIDs[i], fraction: fraction)
         plant.style = selectedPlantStyle
         plant.vertical = 0
+        plant.setRate(plantGrowthRate)
         plants.append(plant)
         plantCount = plants.count
         record("A new plant was planted.")
@@ -340,7 +419,7 @@ final class AquariumManager: ObservableObject {
     private func fertilizeNear(_ point: CGPoint) {
         guard let i = frames.firstIndex(where: { $0.contains(point) }) else { return }
         let frame = frames[i]
-        let root = frame.minY + (plantsOverDock ? 0 : max(0, NSScreen.screens[i].visibleFrame.minY - frame.minY))
+        let root = plantRoot(i)
         let candidates = plants.indices.filter { index in
             let plant = plants[index]
             let x = frame.minX + frame.width * plant.fraction
@@ -457,7 +536,7 @@ final class AquariumManager: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         let dt = min(now - last, 0.1)
         last = now
-        guard !isPaused else { return }
+        if isPaused { return }
         time += dt
         if time - lastWallpaperCheck > 60 {
             lastWallpaperCheck = time
@@ -465,10 +544,10 @@ final class AquariumManager: ObservableObject {
         }
         if time >= nextRare {
             nextRare = time + Double.random(in: 300...900)
-            rareEvent()
+            if naturalPopulation { rareEvent() }
         }
         if time - lastSave >= 30 { lastSave = time; saveAquarium() }
-        if time - lastPlantRefresh >= 60 {
+        if time - lastPlantRefresh >= 5 {
             lastPlantRefresh = time
             if plantSpread && plants.count < plantLimit,
                let newest = plants.map(\.planted).max(),
@@ -549,7 +628,7 @@ final class AquariumManager: ObservableObject {
                         fish[j].friend = ownID
                     }
                 }
-                if fish[i].meals >= 3 && time - fish[i].lastEgg > 90 && fish[i].friend != nil && fish.count + eggs.count < limit {
+                if naturalPopulation && fish[i].meals >= 3 && time - fish[i].lastEgg > 90 && fish[i].friend != nil && fish.count + eggs.count < limit {
                     fish[i].lastEgg = time
                     fish[i].meals -= 3
                     var egg = PixelFish(position: p, species: fish[i].species, now: time, baby: true, eggUntil: time + 45)
@@ -640,6 +719,8 @@ final class AquariumManager: ObservableObject {
         return w
     }
     private func render() {
+        let counts = Dictionary(grouping: fish, by: \.species).mapValues { $0.count }
+        if counts != speciesCounts { speciesCounts = counts }
         let ids = Set(fish.map(\.id))
         for id in Array(windows.keys) where !ids.contains(id) {
             windows.removeValue(forKey: id)?.orderOut(nil)
@@ -697,7 +778,7 @@ final class AquariumManager: ObservableObject {
         population = 0
         for species in Species.allCases where !species.rare && !species.crawler { spawn(species: species) }
         addFish()
-        ensureJellyfish()
+        if naturalPopulation { ensureJellyfish() }
         render()
         saveAquarium()
     }

@@ -8,6 +8,7 @@ struct DesktopAquariumApp: App {
     var body: some Scene {
         MenuBarExtra("Desktop Aquarium", systemImage: aquarium.plantingMode ? "leaf.fill" : aquarium.feedingMode ? "fork.knife.circle.fill" : "fish") {
             Text("\(aquarium.population) creatures")
+            Button("Manage Aquarium…") { aquarium.showManagement() }
             Button("Add Creature") { aquarium.addFish() }
             Menu("Add Specific Species") {
                 ForEach(Species.allCases.filter { !$0.rare }, id: \.self) { species in
@@ -39,7 +40,7 @@ struct DesktopAquariumApp: App {
                 Button("Redistribute Plants") { aquarium.arrangePlants() }
                 Button("Ensure Glowing Jellyfish") { aquarium.ensureJellyfish() }
                 Toggle("Natural Plant Spread", isOn: $aquarium.plantSpread)
-                Toggle("Plants Over Dock", isOn: $aquarium.plantsOverDock)
+                Button("Manage Plants and Growth…") { aquarium.showManagement() }
                 Button("Remove Last Plant") { aquarium.removePlant() }
                 Toggle("Schooling", isOn: $aquarium.schooling)
                 Menu("Projector Display") {

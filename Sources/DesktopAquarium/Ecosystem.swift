@@ -9,9 +9,25 @@ struct AquaticPlant: Codable, Identifiable {
     var vertical: CGFloat? = nil
     var style: Int? = nil
     var fertilizerHours: Double? = nil
-    var stage: Int {
-        let hours = max(0, Date().timeIntervalSince(planted)) / 3600 + (fertilizerHours ?? 0)
-        return max(1, min(5, 1 + Int(hours / 6)))
+    var accumulatedHours: Double? = nil
+    var growthUpdated: Date? = nil
+    var growthRate: Double? = nil
+    var growth: Double {
+        let age = accumulatedHours ?? max(0, Date().timeIntervalSince(planted)) / 3600
+        let extra = growthUpdated.map { max(0, Date().timeIntervalSince($0)) / 3600 * (growthRate ?? 1) } ?? 0
+        return max(0, min(24, age + extra + (fertilizerHours ?? 0)))
+    }
+    var stage: Int { max(1, min(5, 1 + Int(growth / 6))) }
+    mutating func setRate(_ rate: Double) {
+        accumulatedHours = growth
+        fertilizerHours = 0
+        growthUpdated = Date()
+        growthRate = rate
+    }
+    mutating func setGrowth(_ hours: Double) {
+        accumulatedHours = max(0, min(24, hours))
+        fertilizerHours = 0
+        growthUpdated = Date()
     }
 }
 
@@ -25,6 +41,7 @@ struct AquariumSave: Codable {
 
 final class PlantView: NSView {
     var stage = 1 { didSet { if oldValue != stage { needsDisplay = true } } }
+    var growthStep = 0 { didSet { if oldValue != growthStep { needsDisplay = true } } }
     var style = 0 { didSet { if oldValue != style { needsDisplay = true } } }
     var glow = true { didSet { if oldValue != glow { needsDisplay = true } } }
     override var isOpaque: Bool { false }
@@ -60,7 +77,7 @@ final class PlantView: NSView {
         }
         if style < 2 {
             for stem in -1...1 {
-                let count = 9 + stage * 8 - abs(stem) * 6
+                let count = max(4, 5 + growthStep - abs(stem) * 4)
                 for row in 0..<count {
                     let t = Double(row) / Double(count)
                     let bend = CGFloat(sin(t * 5.5 + Double(stem)) * 13)
@@ -99,7 +116,7 @@ final class PlantView: NSView {
                 tip(px,py)
             }
             for stem in -1...1 {
-                branch(bounds.midX+CGFloat(stem*14),0,.pi/2+Double(stem)*0.38,10+stage*5,0)
+                branch(bounds.midX+CGFloat(stem*14),0,.pi/2+Double(stem)*0.38,max(5, 5 + growthStep * 2 / 3),0)
             }
         }
     }
