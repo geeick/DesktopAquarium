@@ -19,6 +19,95 @@ final class AquariumManager: ObservableObject {
     private var atmosphereWindows: [UUID: NSWindow] = [:]
     private var lastAtmosphere = 0.0
     private var lastBubble = 0.0
+    private var habitatWindows: [String: NSWindow] = [:]
+    private var schoolWindow: NSWindow?
+    private var schoolStart: Double = -100
+    private var schoolFrame: CGRect = .zero
+    private var lastHabitatTick = -1.0
+    private var parallax: CGFloat = 0
+    private var renderMouse = CGPoint.zero
+    private var nextSchool = 20.0
+    @Published var habitatEffects = UserDefaults.standard.object(forKey: "habitatEffects") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(habitatEffects, forKey: "habitatEffects")
+            if !habitatEffects { clearHabitat() }
+            refreshPlants()
+        }
+    }
+    private func swimmingDepth(_ f: PixelFish) -> CGFloat {
+        guard depthEnabled else { return 0.5 }
+        if f.species.crawler || f.eggUntil != nil { return 0.55 }
+        let phase = Double(f.id.uuid.0) / 255 * 2 * Double.pi
+        return CGFloat(0.5 + 0.48 * sin(time * 0.045 + phase))
+    }
+    private func clearHabitat() {
+        habitatWindows.values.forEach { $0.orderOut(nil) }
+        habitatWindows.removeAll()
+        schoolWindow?.orderOut(nil)
+        schoolWindow = nil
+    }
+    private func updateHabitat() {
+        guard habitatEffects, time - lastHabitatTick >= 0.25 else { return }
+        lastHabitatTick = time
+        for plant in plants {
+            if let view = plantWindows[plant.id]?.contentView as? PlantView {
+                let phase = Double(plant.id.uuid.1) / 255 * 6.28
+                view.sway = Int((sin(time * 0.65 + phase) * 2).rounded())
+            }
+        }
+        if time >= nextSchool && schoolWindow == nil, let screen = NSScreen.screens.randomElement() {
+            schoolFrame = screen.visibleFrame
+            schoolStart = time
+            nextSchool = time + Double.random(in: 45...90)
+            let w = makeWindow(size: 140)
+            w.setContentSize(CGSize(width: 140, height: 64))
+            w.contentView = DistantSchoolView(frame: CGRect(x: 0, y: 0, width: 140, height: 64))
+            w.level = aquariumLevel(0)
+            w.alphaValue = 0.22
+            w.setFrameOrigin(CGPoint(x: schoolFrame.minX - 140, y: schoolFrame.midY))
+            schoolWindow = w
+            w.orderFrontRegardless()
+        }
+        if let w = schoolWindow {
+            let x = schoolFrame.minX - 140 + CGFloat(time - schoolStart) * 34
+            if x > schoolFrame.maxX {
+                w.orderOut(nil)
+                schoolWindow = nil
+            } else {
+                w.setFrameOrigin(CGPoint(x: x, y: schoolFrame.midY + CGFloat(sin(time * 0.3) * 18)))
+            }
+        }
+    }
+    private func refreshHabitat() {
+        guard habitatEffects else { clearHabitat(); return }
+        var valid = Set<String>()
+        for i in frames.indices {
+            let frame = frames[i]
+            let local = plants.filter { $0.display == displayIDs[i] }
+            // At most three small terrain clusters per display; never relocate manual plants.
+            let anchors = local.sorted { $0.fraction < $1.fraction }
+            let chosen = anchors.count > 2 ? [anchors[0], anchors[anchors.count / 2], anchors[anchors.count - 1]] : anchors
+            for plant in chosen {
+                let key = plant.id.uuidString
+                valid.insert(key)
+                let w: NSWindow
+                if let old = habitatWindows[key] { w = old }
+                else {
+                    w = makeWindow(size: 112)
+                    w.setContentSize(CGSize(width: 112, height: 36))
+                    w.contentView = SeabedView(frame: CGRect(x: 0, y: 0, width: 112, height: 36))
+                    w.level = aquariumLevel(3)
+                    habitatWindows[key] = w
+                    w.orderFrontRegardless()
+                }
+                let x = frame.minX + frame.width * plant.fraction
+                w.setFrameOrigin(CGPoint(x: max(frame.minX, min(frame.maxX - 112, x - 56)), y: plantRoot(i)))
+            }
+        }
+        for key in Array(habitatWindows.keys) where !valid.contains(key) {
+            habitatWindows.removeValue(forKey: key)?.orderOut(nil)
+        }
+    }
     @Published var depthEnabled = UserDefaults.standard.object(forKey: "depthEnabled") as? Bool ?? true {
         didSet { UserDefaults.standard.set(depthEnabled, forKey: "depthEnabled"); refreshPlants(); render() }
     }
@@ -181,6 +270,7 @@ final class AquariumManager: ObservableObject {
         // Release input immediately when the display layout changes.
         stopFeedingMode()
         clearAtmosphere()
+        clearHabitat()
         refreshScreens()
     }
 
@@ -408,6 +498,8 @@ final class AquariumManager: ObservableObject {
             view?.growthStep = Int(plant.growth / 24 * 44)
             view?.style = plant.style ?? Int(plant.id.uuid.0 % 4)
             view?.glow = glowEffects
+            view?.variation = Int(plant.id.uuid.2) % 5
+            if !habitatEffects { view?.sway = 0 }
             let y = plantRoot(i)
             let layer = depth(plant.id)
             w.level = aquariumLevel(layer == 0 ? 1 : layer == 1 ? 3 : 5)
@@ -415,6 +507,7 @@ final class AquariumManager: ObservableObject {
             w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 120, y: y))
             w.orderFrontRegardless()
         }
+        refreshHabitat()
     }
 
     private func rareEvent() {
@@ -662,6 +755,12 @@ final class AquariumManager: ObservableObject {
         if isPaused { return }
         time += dt
         updateAtmosphere()
+        updateHabitat()
+        renderMouse = NSEvent.mouseLocation
+        if let screen = frames.first(where: { $0.contains(renderMouse) }) {
+            let target = max(-1, min(1, (renderMouse.x - screen.midX) / max(1, screen.width / 2)))
+            parallax += (target - parallax) * CGFloat(min(1, dt * 2))
+        }
         if time - lastWallpaperCheck > 60 {
             lastWallpaperCheck = time
             if adaptWallpaper { refreshWallpaper() }
@@ -724,6 +823,15 @@ final class AquariumManager: ObservableObject {
                 } else if let friend = fish[i].friend, let other = fish.first(where: { $0.id == friend }), distance(p, other.position) > 95 {
                     steer(i, toward: other.position, strength: 1.0)
                 }
+                if habitatEffects && food == nil && personality == .shy &&
+                    Int(time / 12 + fish[i].phase) % 4 == 0,
+                    let screenIndex = frames.firstIndex(where: { $0.contains(p) }) {
+                    let frame = frames[screenIndex]
+                    let nearby = plants.filter { $0.display == displayIDs[screenIndex] && $0.growth > 8 }
+                    if let plant = nearby.min(by: { abs(frame.minX + frame.width * $0.fraction - p.x) < abs(frame.minX + frame.width * $1.fraction - p.x) }) {
+                        steer(i, toward: CGPoint(x: frame.minX + frame.width * plant.fraction, y: plantRoot(screenIndex) + 65), strength: 2.0)
+                    }
+                }
                 if schooling && fish[i].species.schools {
                     let species = fish[i].species
                     let id = fish[i].id
@@ -777,9 +885,19 @@ final class AquariumManager: ObservableObject {
             let cap: CGFloat = panic ? 145 : sleeping ? 6 : cruise * 1.15
             let length = max(minimum, min(cap, eased))
             fish[i].velocity = CGPoint(x: cos(heading) * length, y: sin(heading) * length)
-            let layer = depth(fish[i].id)
-            let step = CGFloat(dt * swimSpeed) * (layer == 0 ? 0.94 : layer == 2 ? 1.03 : 1)
-            var next = CGPoint(x: p.x + fish[i].velocity.x * step, y: p.y + fish[i].velocity.y * step)
+            let z = swimmingDepth(fish[i])
+            let step = CGFloat(dt * swimSpeed) * (0.83 + 0.25 * z)
+            let current = depthEnabled ? CGFloat(sin(time * 0.12 + Double(z) * 3)) * (2 + z * 5) : 0
+            var next = CGPoint(x: p.x + (fish[i].velocity.x + current) * step, y: p.y + fish[i].velocity.y * step)
+            if fish[i].species == .jellyfish && !panic && food == nil {
+                let pulse = CGFloat(sin(time * 1.7 + fish[i].phase))
+                let drift = CGFloat(sin(time * 0.18 + fish[i].phase))
+                next = CGPoint(x: p.x + (drift * 8 + current) * step,
+                               y: p.y + (pulse * 15 + 5 * drift) * step)
+                if let screen = NSScreen.screens.first(where: { $0.frame.contains(p) }) {
+                    next.y = max(screen.visibleFrame.minY + 45, min(screen.visibleFrame.maxY - 45, next.y))
+                }
+            }
             if fish[i].species.crawler, let frame = frames.first(where: { $0.contains(p) }) {
                 let floor = frame.minY + 65
                 let direction: CGFloat = fish[i].velocity.x >= 0 ? 1 : -1
@@ -862,12 +980,15 @@ final class AquariumManager: ObservableObject {
             }
             let index = frames.firstIndex(where: { $0.contains(f.position) }) ?? 0
             let light = adaptWallpaper && index < lightScreens.count ? lightScreens[index] : true
-            let layer = depth(f.id)
-            let level = aquariumLevel(layer == 0 ? 0 : layer == 1 ? 2 : 6)
+            let z = swimmingDepth(f)
+            let layer = z < 0.33 ? 0 : z < 0.72 ? 1 : 2
+            var offset = layer == 0 ? 0 : layer == 1 ? 2 : 6
+            if habitatEffects && f.personality == .shy && Int(time / 12 + f.phase) % 4 == 0 { offset = 0 }
+            let level = aquariumLevel(offset)
             if w.level != level { w.level = level }
-            w.alphaValue = layer == 0 ? 0.92 : 1
+            w.alphaValue = 0.84 + 0.16 * z
             // Scale the already rendered sprite slightly, not its underlying pixel grid.
-            let factor: CGFloat = layer == 0 ? 0.94 : layer == 2 ? 1.05 : 1
+            let factor: CGFloat = 0.92 + 0.14 * z
             if let view = w.contentView as? FishView {
                 view.configure(f, time: time, asleep: asleep(f), light: light, scale: CGFloat(creatureScale), glow: glowEffects)
                 view.wantsLayer = true
@@ -878,6 +999,7 @@ final class AquariumManager: ObservableObject {
                 }
             }
             var center = f.position
+            if depthEnabled { center.x += parallax * (z - 0.5) * 12 }
             if NSScreen.screens.indices.contains(index) {
                 let safe = NSScreen.screens[index].visibleFrame
                 center.y = min(max(center.y, safe.minY + 22), safe.maxY - 25)

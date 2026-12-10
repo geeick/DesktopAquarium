@@ -42,6 +42,8 @@ struct AquariumSave: Codable {
 final class PlantView: NSView {
     var stage = 1 { didSet { if oldValue != stage { needsDisplay = true } } }
     var growthStep = 0 { didSet { if oldValue != growthStep { needsDisplay = true } } }
+    var sway = 0 { didSet { if oldValue != sway { needsDisplay = true } } }
+    var variation = 2 { didSet { if oldValue != variation { needsDisplay = true } } }
     var style = 0 { didSet { if oldValue != style { needsDisplay = true } } }
     var glow = true { didSet { if oldValue != glow { needsDisplay = true } } }
     override var isOpaque: Bool { false }
@@ -61,7 +63,7 @@ final class PlantView: NSView {
             ctx.setFillColor(color.cgColor)
             // Match the default adult fish's two-point pixel grid.
             let unit: CGFloat = 2
-            ctx.fill(CGRect(x: (x / unit).rounded() * unit,
+            ctx.fill(CGRect(x: ((x + CGFloat(sway) * y / 40) / unit).rounded() * unit,
                             y: (y / unit).rounded() * unit,
                             width: max(unit, (w / unit).rounded() * unit),
                             height: max(unit, (h / unit).rounded() * unit)))
@@ -77,7 +79,7 @@ final class PlantView: NSView {
         }
         if style < 2 {
             for stem in -1...1 {
-                let count = max(4, 5 + growthStep - abs(stem) * 4)
+                let count = max(4, 5 + Int(Double(growthStep) * (0.68 + Double(variation) * 0.08)) - abs(stem) * (3 + variation))
                 for row in 0..<count {
                     let t = Double(row) / Double(count)
                     let bend = CGFloat(sin(t * 5.5 + Double(stem)) * 13)
@@ -116,7 +118,7 @@ final class PlantView: NSView {
                 tip(px,py)
             }
             for stem in -1...1 {
-                branch(bounds.midX+CGFloat(stem*14),0,.pi/2+Double(stem)*0.38,max(5, 5 + growthStep * 2 / 3),0)
+                branch(bounds.midX+CGFloat(stem*14),0,.pi/2+Double(stem)*0.38,max(5, 5 + growthStep * (5 + variation) / 12),0)
             }
         }
     }

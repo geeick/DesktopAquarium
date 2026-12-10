@@ -26,6 +26,7 @@ struct DesktopAquariumApp: App {
                 Toggle("Bioluminescence", isOn: $aquarium.glowEffects)
                 Toggle("Simulated Depth", isOn: $aquarium.depthEnabled)
                 Toggle("Bubbles and Particles", isOn: $aquarium.atmosphereEnabled)
+                Toggle("Living Habitat Effects", isOn: $aquarium.habitatEffects)
             }
             Menu("Swimming Speed (\(aquarium.swimSpeed.formatted())×)") {
                 ForEach(AquariumManager.speedOptions, id: \.self) { speed in

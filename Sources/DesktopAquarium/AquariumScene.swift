@@ -83,8 +83,8 @@ final class FishView: NSView {
         if glow {
             let color = species == .lanternfish ? NSColor.systemYellow : NSColor.systemCyan
             let center = CGPoint(x: bounds.midX, y: bounds.midY)
-            let radius = max(CGFloat(width), CGFloat(rows.count)) * pixel * 0.85
-            let colors = [color.withAlphaComponent(0.46).cgColor, color.withAlphaComponent(0).cgColor] as CFArray
+            let radius = max(CGFloat(width), CGFloat(rows.count)) * pixel * 0.52
+            let colors = [color.withAlphaComponent(0.24).cgColor, color.withAlphaComponent(0).cgColor] as CFArray
             if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
                 bitmap.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius, options: [])
             }
