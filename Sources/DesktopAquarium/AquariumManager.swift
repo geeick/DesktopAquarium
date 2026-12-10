@@ -25,7 +25,7 @@ final class AquariumManager: ObservableObject {
     private var schoolFrame: CGRect = .zero
     private var lastHabitatTick = -1.0
     private var parallax = CGPoint.zero
-    @Published var parallaxStrength: Double = UserDefaults.standard.object(forKey: "parallaxStrength") as? Double ?? 1 {
+    @Published var parallaxStrength: Double = UserDefaults.standard.object(forKey: "parallaxStrength") as? Double ?? 0.5 {
         didSet { UserDefaults.standard.set(parallaxStrength, forKey: "parallaxStrength"); render(); refreshPlants() }
     }
     private func cameraOffset(_ z: CGFloat) -> CGPoint {
@@ -33,7 +33,7 @@ final class AquariumManager: ObservableObject {
         let strength = CGFloat(max(0, min(1.5, parallaxStrength)))
         // Far layers barely move; nearer layers travel against the virtual camera.
         let amount = (0.12 + 0.88 * z * z) * strength
-        return CGPoint(x: -parallax.x * 100 * amount, y: -parallax.y * 54 * amount)
+        return CGPoint(x: -parallax.x * 22 * amount, y: -parallax.y * 10 * amount)
     }
     private func moveGardenForCamera() {
         for plant in plants {
@@ -527,7 +527,7 @@ final class AquariumManager: ObservableObject {
             let y = plantRoot(i)
             let layer = depth(plant.id)
             w.level = aquariumLevel(layer == 0 ? 1 : layer == 1 ? 3 : 5)
-            w.alphaValue = layer == 0 ? 0.58 : layer == 1 ? 0.88 : 1
+            w.alphaValue = layer == 0 ? 0.42 : layer == 1 ? 0.77 : 1
             w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 120 + cameraOffset(CGFloat(layer) / 2).x, y: y))
             w.orderFrontRegardless()
         }
@@ -1016,9 +1016,9 @@ final class AquariumManager: ObservableObject {
             if habitatEffects && f.personality == .shy && Int(time / 12 + f.phase) % 4 == 0 { offset = 0 }
             let level = aquariumLevel(offset)
             if w.level != level { w.level = level }
-            w.alphaValue = depthEnabled ? 0.62 + 0.38 * z : 1
+            w.alphaValue = depthEnabled ? 0.32 + 0.68 * pow(z, 0.85) : 1
             // Scale the already rendered sprite slightly, not its underlying pixel grid.
-            let factor: CGFloat = depthEnabled ? 0.84 + 0.26 * z : 1
+            let factor: CGFloat = depthEnabled ? 0.52 + 0.53 * z : 1
             if let view = w.contentView as? FishView {
                 view.configure(f, time: time, asleep: asleep(f), light: light, scale: CGFloat(creatureScale), glow: glowEffects)
                 view.wantsLayer = true

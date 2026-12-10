@@ -66,3 +66,6 @@ Depth now varies continuously with individual phases; fish scale 0.92–1.06x, w
 
 ## Strong parallax
 Settings > Appearance > Parallax Strength: Off, Gentle, Strong (default), Extra Strong. A smoothed two-axis virtual camera moves nearer fish up to 100 horizontal and 54 vertical points at Strong, with far fish moving much less. Vegetation and its associated rocks shift horizontally while roots stay above the Dock. Saved planting positions do not change; camera offsets are disabled during interaction mode for accurate planting and feeding. Depth contrast and relative travel speeds are stronger, but foreground scaling is capped at 1.10x. No additional rendering windows. This remains a simulated cursor-driven effect, not tracked head movement or a physical 3D camera.
+
+## Depth emphasis
+Cursor parallax is reduced to 22 horizontal / 10 vertical points at Strong (Gentle is the fresh-install default). Existing strength settings are retained but use the reduced offsets. Fish depth now varies continuously between approximately 52–105% size and 32–100% opacity, with more faded background vegetation. Foreground fish remain close to normal size. Sprite artwork and saved aquarium state are unchanged.
