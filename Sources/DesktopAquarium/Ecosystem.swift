@@ -25,43 +25,72 @@ final class PlantView: NSView {
     var glow = true { didSet { if oldValue != glow { needsDisplay = true } } }
     override var isOpaque: Bool { false }
     override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
         ctx.setShouldAntialias(false)
-        let center = bounds.midX
-        let palette: [NSColor] = [NSColor(calibratedRed: 0.20, green: 0.57, blue: 0.37, alpha: 1), .systemTeal, .systemPurple, .systemPink]
-        let color = palette[style % palette.count]
-        let highlight = color.blended(withFraction: 0.40, of: .white) ?? color
-        let shade = color.blended(withFraction: 0.35, of: .black) ?? color
-        func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ c: NSColor) {
-            ctx.setFillColor(c.cgColor)
+        let palette: [NSColor] = [
+            NSColor(calibratedRed: 0.25, green: 0.48, blue: 0.20, alpha: 1),
+            NSColor(calibratedRed: 0.15, green: 0.53, blue: 0.42, alpha: 1),
+            NSColor(calibratedRed: 0.48, green: 0.34, blue: 0.68, alpha: 1),
+            NSColor(calibratedRed: 0.75, green: 0.38, blue: 0.45, alpha: 1)]
+        let base = palette[style % 4]
+        let light = base.blended(withFraction: 0.38, of: .white) ?? base
+        let dark = base.blended(withFraction: 0.40, of: .black) ?? base
+        func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: NSColor) {
+            ctx.setFillColor(color.cgColor)
             ctx.fill(CGRect(x: x.rounded(), y: y.rounded(), width: w, height: h))
         }
-        for stem in -2...2 {
-            let height = 10 + stage * 7 - abs(stem) * 3
-            for row in 0..<height {
-                let bend = CGFloat(sin(Double(row) * 0.24 + Double(stem)) * Double(6 + abs(stem) * 2))
-                let x = center + CGFloat(stem * 15) + bend + CGFloat(stem * row) * 0.35
-                let y = CGFloat(5 + row * 5)
-                block(x, y, 4, 6, shade)
-                block(x + 2, y, 3, 6, color)
-                if row % (style < 2 ? 4 : 3) == 2 {
-                    let side: CGFloat = (row / 3 + stem) % 2 == 0 ? -1 : 1
-                    for leaf in 1...3 {
-                        let offset = CGFloat(leaf * 4) * side
-                        block(x + offset, y + CGFloat(leaf * 2), 5, 4, color)
-                        block(x + offset, y + CGFloat(leaf * 2) + 2, 3, 2, highlight)
+        func tip(_ x: CGFloat, _ y: CGFloat) {
+            guard glow && (style == 1 || style == 2) else { return }
+            let c = CGPoint(x: x, y: y)
+            let colors = [light.withAlphaComponent(0.65).cgColor, light.withAlphaComponent(0).cgColor] as CFArray
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                ctx.drawRadialGradient(g, startCenter: c, startRadius: 0, endCenter: c, endRadius: 14, options: [])
+            }
+            rect(x - 2, y - 2, 4, 4, .white)
+        }
+        if style < 2 {
+            for stem in -1...1 {
+                let count = 9 + stage * 8 - abs(stem) * 6
+                for row in 0..<count {
+                    let t = Double(row) / Double(count)
+                    let bend = CGFloat(sin(t * 5.5 + Double(stem)) * 13)
+                    let x = bounds.midX + CGFloat(stem * 24) + bend + CGFloat(stem * row) * 0.5
+                    let y = CGFloat(row * 4)
+                    let width = CGFloat(max(3, Int(12 * sin(.pi * (0.12 + 0.85 * t)))))
+                    rect(x-width/2, y, width, 5, dark)
+                    rect(x-width/2+2, y, max(1,width-3), 5, base)
+                    rect(x+width/4, y, 2, 4, light)
+                    if style == 1 && row % 6 == 3 {
+                        let side: CGFloat = row % 12 == 3 ? -1 : 1
+                        for j in 0..<8 {
+                            let w = CGFloat(max(2, 9-abs(j-3)*2))
+                            rect(x+side*CGFloat(j*3),y+CGFloat(j*2),w,4,base)
+                            rect(x+side*CGFloat(j*3),y+CGFloat(j*2)+3,w,1,light)
+                        }
+                    }
+                    if row == count-1 { tip(x,y) }
+                }
+            }
+        } else {
+            func branch(_ x: CGFloat, _ y: CGFloat, _ angle: Double, _ length: Int, _ depth: Int) {
+                var px = x, py = y
+                for i in 0..<length {
+                    let width: CGFloat = depth == 0 ? 8 : depth == 1 ? 5 : 3
+                    rect(px-width/2,py,width,5,dark)
+                    rect(px-width/2+1,py,max(1,width-2),4,base)
+                    rect(px,py+3,2,2,light)
+                    px += CGFloat(cos(angle)*3)
+                    py += CGFloat(sin(angle)*3)
+                    if depth < 2 && i == length/2 {
+                        branch(px,py,angle+0.65,max(3,length/2),depth+1)
+                        branch(px,py,angle-0.75,max(3,length/2),depth+1)
                     }
                 }
-                if glow && (style == 1 || style == 2) && row == height - 1 {
-                    let point = CGPoint(x: x + 2, y: y + 3)
-                    let colors = [highlight.withAlphaComponent(0.55).cgColor, highlight.withAlphaComponent(0).cgColor] as CFArray
-                    if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
-                        ctx.drawRadialGradient(gradient, startCenter: point, startRadius: 0, endCenter: point, endRadius: 13, options: [])
-                    }
-                    block(x, y, 4, 4, .white)
-                }
+                tip(px,py)
+            }
+            for stem in -1...1 {
+                branch(bounds.midX+CGFloat(stem*14),0,.pi/2+Double(stem)*0.38,10+stage*5,0)
             }
         }
     }

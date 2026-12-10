@@ -31,8 +31,10 @@ struct DesktopAquariumApp: App {
                 Button("Add Snail") { aquarium.addSnail() }
                 Button("Plant Seaweed (\(aquarium.plantCount)/16)") { aquarium.addPlant() }
                 Button("Spread Plants") { aquarium.spreadPlants() }
+                Button("Redistribute Plants") { aquarium.arrangePlants() }
+                Button("Ensure Glowing Jellyfish") { aquarium.ensureJellyfish() }
                 Toggle("Natural Plant Spread", isOn: $aquarium.plantSpread)
-                Toggle("Plants Over Dock", isOn: $aquarium.plantsOverDock)
+                Toggle("Root Plants Behind Dock", isOn: $aquarium.plantsOverDock)
                 Button("Remove Last Plant") { aquarium.removePlant() }
                 Toggle("Schooling", isOn: $aquarium.schooling)
                 Menu("Projector Display") {

@@ -83,8 +83,8 @@ final class FishView: NSView {
         if glow {
             let color = species == .lanternfish ? NSColor.systemYellow : NSColor.systemCyan
             let center = CGPoint(x: bounds.midX, y: bounds.midY)
-            let radius = max(CGFloat(width), CGFloat(rows.count)) * pixel * 0.62
-            let colors = [color.withAlphaComponent(0.25).cgColor, color.withAlphaComponent(0).cgColor] as CFArray
+            let radius = max(CGFloat(width), CGFloat(rows.count)) * pixel * 0.85
+            let colors = [color.withAlphaComponent(0.46).cgColor, color.withAlphaComponent(0).cgColor] as CFArray
             if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
                 bitmap.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius, options: [])
             }
@@ -97,14 +97,14 @@ final class FishView: NSView {
                 case "W": c = .white
                 case "G": c = .systemYellow
                 case "K": c = asleep ? outline : gene == .albino ? .systemPink : .black
-                case "H": c = base.blended(withFraction: 0.45, of: .white) ?? base
+                case "H": c = base.blended(withFraction: species == .jellyfish ? 0.78 : 0.45, of: .white) ?? base
                 case "S": c = species == .tetra ? .systemRed : (base.blended(withFraction: 0.35, of: .black) ?? base)
-                case "T": c = base.blended(withFraction: 0.3, of: .white) ?? base
-                default: c = base
+                case "T": c = (base.blended(withFraction: 0.55, of: .white) ?? base).withAlphaComponent(species == .jellyfish ? 0.85 : 1)
+                default: c = species == .jellyfish ? base.withAlphaComponent(0.72) : base
                 }
                 var yy = y
                 if !egg && frameIndex == 1 {
-                    if species == .jellyfish && y > 5 { yy += x % 2 }
+                    if species == .jellyfish && y > 7 { yy += x % 2 }
                     else if species == .crab && y > 6 { yy -= x % 2 }
                     else if species == .snail && x > 12 && y < 6 { yy += 1 }
                     else if species == .axolotl && ch == "T" { yy += 1 }

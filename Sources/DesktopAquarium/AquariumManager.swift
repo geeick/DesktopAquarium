@@ -72,7 +72,10 @@ final class AquariumManager: ObservableObject {
         NSApplication.shared.setActivationPolicy(.accessory)
         refreshScreens()
         if !restoreAquarium() { reset() }
+        arrangePlants()
+        ensureJellyfish()
         refreshPlants()
+        saveAquarium()
         NotificationCenter.default.addObserver(self, selector: #selector(willQuit(_:)), name: NSApplication.willTerminateNotification, object: nil)
         let keys = FeedingHotKeys { [weak self] action in
             guard let self = self else { return }
@@ -125,7 +128,7 @@ final class AquariumManager: ObservableObject {
     private func restoreAquarium() -> Bool {
         guard let data = UserDefaults.standard.data(forKey: "aquariumStateV3"),
               let state = try? JSONDecoder().decode(AquariumSave.self, from: data) else { return false }
-        fish = Array(state.fish.prefix(limit))
+        fish = Array(state.fish.prefix(limit + 1))
         plants = Array(state.plants.prefix(plantLimit))
         time = max(0, state.clock)
         nextRare = max(time + 5, state.nextRare)
@@ -168,6 +171,29 @@ final class AquariumManager: ObservableObject {
         if events.count > 20 { events.removeLast() }
     }
 
+    func ensureJellyfish() {
+        guard !fish.contains(where: { $0.species == .jellyfish && $0.eggUntil == nil }),
+              fish.count <= limit, let frame = frames.first else { return }
+        fish.append(PixelFish(position: CGPoint(x: frame.midX, y: frame.midY), species: .jellyfish, now: time))
+        discover(.jellyfish)
+        population = fish.count
+        render()
+        saveAquarium()
+    }
+
+    func arrangePlants() {
+        for display in displayIDs {
+            let indices = plants.indices.filter { plants[$0].display == display }
+            for (rank, index) in indices.enumerated() {
+                plants[index].fraction = (CGFloat(rank) + 0.5) / CGFloat(indices.count)
+                plants[index].vertical = 0
+                plants[index].style = rank % 4
+            }
+        }
+        refreshPlants()
+        saveAquarium()
+    }
+
     func addPlant() {
         guard plants.count < plantLimit, !frames.isEmpty else { return }
         // Choose the least populated display, then the widest available gap.
@@ -183,13 +209,10 @@ final class AquariumManager: ObservableObject {
         } ?? 0.5
         var plant = AquaticPlant(display: displayIDs[i], fraction: fraction)
         plant.style = Int.random(in: 0...3)
-        // Higher-growing edge clusters and occasional mid-water sprigs.
-        plant.vertical = fraction < 0.12 || fraction > 0.88 ? CGFloat.random(in: 0.05...0.42) :
-            (Bool.random() ? 0 : CGFloat.random(in: 0.05...0.24))
+        plant.vertical = 0
         plants.append(plant)
         plantCount = plants.count
-        refreshPlants()
-        saveAquarium()
+        arrangePlants()
     }
 
     func spreadPlants() {
@@ -226,12 +249,9 @@ final class AquariumManager: ObservableObject {
             view?.stage = plant.stage
             view?.style = plant.style ?? Int(plant.id.uuid.0 % 4)
             view?.glow = glowEffects
-            let vertical = plant.vertical ?? 0
-            let y = frame.minY + (plantsOverDock ? 0 : 55) + vertical * frame.height
-            // Only bottom-rooted plants may overlap the Dock. All windows remain click-through.
-            w.level = plantsOverDock && vertical < 0.03
-                ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
-                : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
+            let y = frame.minY + (plantsOverDock ? 0 : max(0, NSScreen.screens[i].visibleFrame.minY - frame.minY))
+            // Root behind the Dock, never cover its icons or normal app windows.
+            w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
             w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 120, y: y))
             w.orderFrontRegardless()
         }
@@ -374,7 +394,7 @@ final class AquariumManager: ObservableObject {
     private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
     private func asleep(_ f: PixelFish) -> Bool {
         let hour = Calendar.current.component(.hour, from: Date())
-        return nightSleep && (f.species.nocturnal ? (hour >= 7 && hour < 23) : (hour >= 23 || hour < 7)) && f.panicUntil <= time
+        return f.species != .jellyfish && nightSleep && (f.species.nocturnal ? (hour >= 7 && hour < 23) : (hour >= 23 || hour < 7)) && f.panicUntil <= time
     }
     private func steer(_ i: Int, toward target: CGPoint, strength: CGFloat) {
         let p = fish[i].position
@@ -626,6 +646,7 @@ final class AquariumManager: ObservableObject {
         population = 0
         for species in Species.allCases where !species.rare && !species.crawler { spawn(species: species) }
         addFish()
+        ensureJellyfish()
         render()
         saveAquarium()
     }
