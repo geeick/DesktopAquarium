@@ -25,6 +25,17 @@ struct DesktopAquariumApp: App {
                 }
                 Toggle("Bioluminescence", isOn: $aquarium.glowEffects)
                 Toggle("Simulated Depth", isOn: $aquarium.depthEnabled)
+                Menu("Parallax Strength") {
+                    ForEach([0.0, 0.5, 1.0, 1.5], id: \.self) { value in
+                        Button {
+                            aquarium.parallaxStrength = value
+                        } label: {
+                            let name = value == 0 ? "Off" : value == 0.5 ? "Gentle" : value == 1 ? "Strong" : "Extra Strong"
+                            if aquarium.parallaxStrength == value { Label(name, systemImage: "checkmark") }
+                            else { Text(name) }
+                        }
+                    }
+                }
                 Toggle("Bubbles and Particles", isOn: $aquarium.atmosphereEnabled)
                 Toggle("Living Habitat Effects", isOn: $aquarium.habitatEffects)
             }

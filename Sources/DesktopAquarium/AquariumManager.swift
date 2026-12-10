@@ -24,7 +24,31 @@ final class AquariumManager: ObservableObject {
     private var schoolStart: Double = -100
     private var schoolFrame: CGRect = .zero
     private var lastHabitatTick = -1.0
-    private var parallax: CGFloat = 0
+    private var parallax = CGPoint.zero
+    @Published var parallaxStrength: Double = UserDefaults.standard.object(forKey: "parallaxStrength") as? Double ?? 1 {
+        didSet { UserDefaults.standard.set(parallaxStrength, forKey: "parallaxStrength"); render(); refreshPlants() }
+    }
+    private func cameraOffset(_ z: CGFloat) -> CGPoint {
+        guard depthEnabled, !feedingMode else { return .zero }
+        let strength = CGFloat(max(0, min(1.5, parallaxStrength)))
+        // Far layers barely move; nearer layers travel against the virtual camera.
+        let amount = (0.12 + 0.88 * z * z) * strength
+        return CGPoint(x: -parallax.x * 100 * amount, y: -parallax.y * 54 * amount)
+    }
+    private func moveGardenForCamera() {
+        for plant in plants {
+            guard let i = displayIDs.firstIndex(of: plant.display), frames.indices.contains(i),
+                  let w = plantWindows[plant.id] else { continue }
+            let frame = frames[i]
+            let z = CGFloat(depth(plant.id)) / 2
+            let offset = cameraOffset(z)
+            let x = frame.minX + frame.width * plant.fraction + offset.x
+            w.setFrameOrigin(CGPoint(x: min(frame.maxX - 20, max(frame.minX - 220, x - 120)), y: plantRoot(i)))
+            if let rock = habitatWindows[plant.id.uuidString] {
+                rock.setFrameOrigin(CGPoint(x: max(frame.minX, min(frame.maxX - 112, x - 56)), y: plantRoot(i)))
+            }
+        }
+    }
     private var renderMouse = CGPoint.zero
     private var nextSchool = 20.0
     @Published var habitatEffects = UserDefaults.standard.object(forKey: "habitatEffects") as? Bool ?? true {
@@ -74,7 +98,7 @@ final class AquariumManager: ObservableObject {
                 w.orderOut(nil)
                 schoolWindow = nil
             } else {
-                w.setFrameOrigin(CGPoint(x: x, y: schoolFrame.midY + CGFloat(sin(time * 0.3) * 18)))
+                w.setFrameOrigin(CGPoint(x: x + cameraOffset(0.05).x, y: schoolFrame.midY + CGFloat(sin(time * 0.3) * 18) + cameraOffset(0.05).y))
             }
         }
     }
@@ -503,11 +527,12 @@ final class AquariumManager: ObservableObject {
             let y = plantRoot(i)
             let layer = depth(plant.id)
             w.level = aquariumLevel(layer == 0 ? 1 : layer == 1 ? 3 : 5)
-            w.alphaValue = layer == 0 ? 0.78 : 1
-            w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 120, y: y))
+            w.alphaValue = layer == 0 ? 0.58 : layer == 1 ? 0.88 : 1
+            w.setFrameOrigin(CGPoint(x: frame.minX + frame.width * plant.fraction - 120 + cameraOffset(CGFloat(layer) / 2).x, y: y))
             w.orderFrontRegardless()
         }
         refreshHabitat()
+        moveGardenForCamera()
     }
 
     private func rareEvent() {
@@ -651,6 +676,7 @@ final class AquariumManager: ObservableObject {
         guard !feedingMode, !NSScreen.screens.isEmpty else { return }
         escapeShortcutAvailable = hotKeys?.registerEscape() ?? false
         feedingMode = true
+        moveGardenForCamera()
         hotKeys?.registerChoices()
         for screen in NSScreen.screens {
             // Exclude the menu bar and Dock so the menu can always exit mode.
@@ -758,8 +784,12 @@ final class AquariumManager: ObservableObject {
         updateHabitat()
         renderMouse = NSEvent.mouseLocation
         if let screen = frames.first(where: { $0.contains(renderMouse) }) {
-            let target = max(-1, min(1, (renderMouse.x - screen.midX) / max(1, screen.width / 2)))
-            parallax += (target - parallax) * CGFloat(min(1, dt * 2))
+            let targetX = max(-1, min(1, (renderMouse.x - screen.midX) / max(1, screen.width / 2)))
+            let targetY = max(-1, min(1, (renderMouse.y - screen.midY) / max(1, screen.height / 2)))
+            let easing = CGFloat(1 - exp(-dt * 5))
+            parallax.x += (targetX - parallax.x) * easing
+            parallax.y += (targetY - parallax.y) * easing
+            moveGardenForCamera()
         }
         if time - lastWallpaperCheck > 60 {
             lastWallpaperCheck = time
@@ -886,7 +916,7 @@ final class AquariumManager: ObservableObject {
             let length = max(minimum, min(cap, eased))
             fish[i].velocity = CGPoint(x: cos(heading) * length, y: sin(heading) * length)
             let z = swimmingDepth(fish[i])
-            let step = CGFloat(dt * swimSpeed) * (0.83 + 0.25 * z)
+            let step = CGFloat(dt * swimSpeed) * (depthEnabled ? 0.65 + 0.52 * z : 1)
             let current = depthEnabled ? CGFloat(sin(time * 0.12 + Double(z) * 3)) * (2 + z * 5) : 0
             var next = CGPoint(x: p.x + (fish[i].velocity.x + current) * step, y: p.y + fish[i].velocity.y * step)
             if fish[i].species == .jellyfish && !panic && food == nil {
@@ -986,9 +1016,9 @@ final class AquariumManager: ObservableObject {
             if habitatEffects && f.personality == .shy && Int(time / 12 + f.phase) % 4 == 0 { offset = 0 }
             let level = aquariumLevel(offset)
             if w.level != level { w.level = level }
-            w.alphaValue = 0.84 + 0.16 * z
+            w.alphaValue = depthEnabled ? 0.62 + 0.38 * z : 1
             // Scale the already rendered sprite slightly, not its underlying pixel grid.
-            let factor: CGFloat = 0.92 + 0.14 * z
+            let factor: CGFloat = depthEnabled ? 0.84 + 0.26 * z : 1
             if let view = w.contentView as? FishView {
                 view.configure(f, time: time, asleep: asleep(f), light: light, scale: CGFloat(creatureScale), glow: glowEffects)
                 view.wantsLayer = true
@@ -999,10 +1029,15 @@ final class AquariumManager: ObservableObject {
                 }
             }
             var center = f.position
-            if depthEnabled { center.x += parallax * (z - 0.5) * 12 }
+            if depthEnabled {
+                let shift = cameraOffset(z)
+                center.x += shift.x
+                center.y += shift.y
+            }
             if NSScreen.screens.indices.contains(index) {
                 let safe = NSScreen.screens[index].visibleFrame
                 center.y = min(max(center.y, safe.minY + 22), safe.maxY - 25)
+                center.x = min(max(center.x, safe.minX + 22), safe.maxX - 22)
             }
             w.setFrameOrigin(CGPoint(x: center.x - 70, y: center.y - 70))
         }
